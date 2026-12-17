@@ -1,4 +1,4 @@
-<selection-tag><!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
@@ -35,7 +35,7 @@
             <p class="text-xs text-slate-500">平日(三～五) 13-16｜假日(含國定假日★) 09-12、13-18</p>
           </div>
         </div>
-        <div id="cloud-sync-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+        <div id="cloud-sync-pill" onclick="showCloudBlockedReason()" title="點擊查看雲端狀態說明" class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
           <span id="cloud-sync-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
           <span id="cloud-sync-label">本機模式</span>
         </div>
@@ -276,6 +276,11 @@
           <span id="admin-cloud-status" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600 self-start sm:self-auto">未設定雲端網址</span>
         </div>
 
+        <div id="cloud-blocked-alert" class="hidden mb-3 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900 space-y-1">
+          <div class="font-bold">雲端連線受阻原因與處理方式：</div>
+          <div id="cloud-blocked-reason-text">目前無法完成與 Google Apps Script 的連線。</div>
+        </div>
+
         <div class="space-y-3">
           <div>
             <label for="gas-webhook-url" class="block text-xs font-bold text-slate-700 mb-1">Google Apps Script 網頁應用程式網址（Web App URL）</label>
@@ -324,10 +329,20 @@ function getOrCreateDataFile_() {
   return DriveApp.createFile(DRIVE_FILE_NAME, initialPayload, MimeType.PLAIN_TEXT);
 }
 
-function jsonResponse_(obj) {
+function outputWithOptionalCallback_(e, rawText, mimeType) {
+  const cb = e && e.parameter && e.parameter.callback ? String(e.parameter.callback).replace(/[^a-zA-Z0-9_$.]/g, '') : '';
+  if (cb) {
+    return ContentService
+      .createTextOutput(`${cb}(${rawText});`)
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
   return ContentService
-    .createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
+    .createTextOutput(rawText)
+    .setMimeType(mimeType || ContentService.MimeType.JSON);
+}
+
+function jsonResponse_(obj, e) {
+  return outputWithOptionalCallback_(e, JSON.stringify(obj), ContentService.MimeType.JSON);
 }
 
 function doOptions() {
@@ -336,15 +351,13 @@ function doOptions() {
     .setMimeType(ContentService.MimeType.TEXT);
 }
 
-function doGet() {
+function doGet(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(LOCK_WAIT_MS);
   try {
     const file = getOrCreateDataFile_();
-    const raw = file.getBlob().getDataAsString('utf-8');
-    return ContentService
-      .createTextOutput(raw || JSON.stringify({ updatedAt: 0, state: null }))
-      .setMimeType(ContentService.MimeType.JSON);
+    const raw = file.getBlob().getDataAsString('utf-8') || JSON.stringify({ updatedAt: 0, state: null });
+    return outputWithOptionalCallback_(e, raw, ContentService.MimeType.JSON);
   } finally {
     lock.releaseLock();
   }
@@ -364,7 +377,7 @@ function doPost(e) {
       state: body.state || null
     };
     file.setContent(JSON.stringify(payload, null, 2));
-    return jsonResponse_({ ok: true, updatedAt: payload.updatedAt });
+    return jsonResponse_({ ok: true, updatedAt: payload.updatedAt }, e);
   } finally {
     lock.releaseLock();
   }
@@ -711,6 +724,7 @@ function doPost(e) {
 
     let gasWebhookUrl = '';
     let cloudSyncStatus = 'local'; // 'local' | 'syncing' | 'synced' | 'error'
+    let cloudBlockedReason = '';
     let isApplyingRemoteState = false;
     let cloudPollTimer = null;
 
@@ -750,6 +764,7 @@ function doPost(e) {
         return;
       }
       gasWebhookUrl = url;
+      cloudBlockedReason = '';
       try {
         if (url) {
           localStorage.setItem(CLOUD_CONFIG_KEY, url);
@@ -785,6 +800,18 @@ function doPost(e) {
       });
     }
 
+    function showCloudBlockedReason() {
+      if (!gasWebhookUrl) {
+        showToast('目前為本機模式：尚未設定 Google Apps Script 網址。', 'success');
+        return;
+      }
+      if (cloudBlockedReason) {
+        showToast(cloudBlockedReason, 'error');
+      } else {
+        showToast(`雲端狀態：${cloudSyncStatus === 'synced' ? '已同步' : '連線中'}`, 'success');
+      }
+    }
+
     function updateCloudStatusUI(forceState = null, forceText = null) {
       if (forceState) cloudSyncStatus = forceState;
       else if (!gasWebhookUrl) cloudSyncStatus = 'local';
@@ -793,27 +820,29 @@ function doPost(e) {
       const dot = document.getElementById('cloud-sync-dot');
       const label = document.getElementById('cloud-sync-label');
       const adminBadge = document.getElementById('admin-cloud-status');
+      const blockedAlert = document.getElementById('cloud-blocked-alert');
+      const blockedReasonEl = document.getElementById('cloud-blocked-reason-text');
 
       let text = forceText;
       if (!text) {
         if (cloudSyncStatus === 'syncing') text = '雲端同步中';
         else if (cloudSyncStatus === 'synced') text = '雲端已同步';
-        else if (cloudSyncStatus === 'error') text = '雲端連線異常';
+        else if (cloudSyncStatus === 'error') text = '雲端連線受阻';
         else text = '本機模式';
       }
 
       if (pill && dot && label) {
         if (cloudSyncStatus === 'synced') {
-          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200';
+          pill.className = 'cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200';
           dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
         } else if (cloudSyncStatus === 'syncing') {
-          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200';
+          pill.className = 'cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200';
           dot.className = 'w-2 h-2 rounded-full bg-sky-500 animate-pulse';
         } else if (cloudSyncStatus === 'error') {
-          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200';
+          pill.className = 'cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200';
           dot.className = 'w-2 h-2 rounded-full bg-rose-500';
         } else {
-          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200';
+          pill.className = 'cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200';
           dot.className = 'w-2 h-2 rounded-full bg-slate-400';
         }
         label.textContent = text;
@@ -824,6 +853,15 @@ function doPost(e) {
         adminBadge.className = gasWebhookUrl
           ? 'text-xs font-bold px-3 py-1 rounded-full bg-sky-50 text-sky-800 border border-sky-200 self-start sm:self-auto'
           : 'text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600 self-start sm:self-auto';
+      }
+
+      if (blockedAlert && blockedReasonEl) {
+        if (cloudSyncStatus === 'error' && cloudBlockedReason) {
+          blockedAlert.classList.remove('hidden');
+          blockedReasonEl.textContent = `${cloudBlockedReason}（1. 請確認 GAS「誰可以存取」為「所有人」並已建立新版本部署；2. 若目前在預覽沙箱或協作嵌入框受限，建議改用已發布的正式網頁網址，或先以「匯出／匯入 JSON」轉移資料。）`;
+        } else {
+          blockedAlert.classList.add('hidden');
+        }
       }
     }
 
@@ -844,12 +882,43 @@ function doPost(e) {
       }
     }
 
-    async function syncFromCloudNow(showFeedback = true) {
-      if (!gasWebhookUrl) {
-        if (showFeedback) showToast('尚未設定 Google Apps Script 雲端網址。', 'error');
-        return;
-      }
-      updateCloudStatusUI('syncing', '拉取雲端中...');
+    function fetchCloudDataViaJsonp(url, timeoutMs = 8000) {
+      return new Promise((resolve, reject) => {
+        const cbName = '__gasShiftCb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        const script = document.createElement('script');
+        let done = false;
+
+        const cleanup = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+          if (script.parentNode) script.parentNode.removeChild(script);
+        };
+
+        const timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('JSONP 連線逾時'));
+        }, timeoutMs);
+
+        window[cbName] = (data) => {
+          cleanup();
+          resolve(data);
+        };
+
+        script.onerror = () => {
+          cleanup();
+          reject(new Error('JSONP 腳本載入受阻'));
+        };
+
+        const sep = url.includes('?') ? '&' : '?';
+        script.src = `${url}${sep}callback=${encodeURIComponent(cbName)}&t=${Date.now()}`;
+        script.async = true;
+        document.body.appendChild(script);
+      });
+    }
+
+    async function readCloudPayload() {
       try {
         const res = await fetch(`${gasWebhookUrl}?t=${Date.now()}`, {
           method: 'GET',
@@ -857,7 +926,21 @@ function doPost(e) {
           cache: 'no-store'
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        return await res.json();
+      } catch (fetchErr) {
+        return await fetchCloudDataViaJsonp(gasWebhookUrl);
+      }
+    }
+
+    async function syncFromCloudNow(showFeedback = true) {
+      if (!gasWebhookUrl) {
+        if (showFeedback) showToast('尚未設定 Google Apps Script 雲端網址。', 'error');
+        return;
+      }
+      updateCloudStatusUI('syncing', '拉取雲端中...');
+      try {
+        const data = await readCloudPayload();
+        cloudBlockedReason = '';
 
         if (data && data.state && typeof data.state === 'object') {
           const remoteTs = Number(data.updatedAt || data.state.lastUpdatedAt || 0);
@@ -883,10 +966,12 @@ function doPost(e) {
         }
         updateCloudStatusUI('synced', '雲端已同步');
       } catch (err) {
-        console.warn('雲端同步暫時無法連線（可能為預覽沙箱 CORS 限制或網址尚未部署）：', err?.message || err);
-        updateCloudStatusUI('error', '雲端連線受限');
+        const detail = err?.message || '跨來源或網路連線受限';
+        cloudBlockedReason = `無法讀取雲端硬碟（${detail}）。`;
+        console.warn('雲端同步受阻：', detail);
+        updateCloudStatusUI('error', '雲端連線受阻');
         if (showFeedback) {
-          showToast('目前預覽環境或網路無法直接讀取雲端，已保留本機資料運作。', 'error');
+          showToast('雲端連線受阻，已保留本機資料運作。', 'error');
         }
       }
     }
@@ -908,12 +993,15 @@ function doPost(e) {
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
           body: formBody.toString()
         });
+        cloudBlockedReason = '';
         updateCloudStatusUI('synced', '雲端已送出');
         if (showFeedback) showToast('已送出資料至 Google 雲端硬碟！', 'success');
       } catch (err) {
-        console.warn('寫入雲端暫時失敗：', err?.message || err);
-        updateCloudStatusUI('error', '雲端寫入受限');
-        if (showFeedback) showToast('雲端寫入受限，資料已先存於本機。', 'error');
+        const detail = err?.message || '跨來源或網路連線受限';
+        cloudBlockedReason = `無法寫入雲端硬碟（${detail}）。`;
+        console.warn('寫入雲端受阻：', detail);
+        updateCloudStatusUI('error', '雲端連線受阻');
+        if (showFeedback) showToast('雲端連線受阻，資料已先存於本機。', 'error');
       }
     }
 
@@ -2942,4 +3030,4 @@ function doPost(e) {
     window.addEventListener('DOMContentLoaded', initApp);
   </script>
 </body>
-</html></selection-tag>
+</html>
