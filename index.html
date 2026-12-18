@@ -316,6 +316,7 @@
         <div>
           <label for="gas-webhook-url" class="block text-xs font-bold text-slate-700 mb-1">Google Apps Script 網頁應用程式網址（Web App URL）</label>
           <input id="gas-webhook-url" type="url" placeholder="https://script.google.com/macros/s/你的部署ID/exec" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          <p class="text-[11px] text-slate-500 mt-1">貼上您的 /exec 網址後按「儲存雲端連結」並點「立即上傳目前資料至雲端硬碟」，即可在多台裝置同步；也可按「產生行者分享連結」取得含雲端參數的網址。</p>
         </div>
 
         <div id="share-gas-link-box" class="hidden rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-950 space-y-1.5">
@@ -485,17 +486,61 @@ function doPost(e) {
         </div>
       </div>
 
-      <!-- 行者名單與時數統計 -->
-      <div class="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
-        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <!-- 自訂編輯行者名單 -->
+      <div class="bg-white rounded-2xl p-5 shadow-2xs border border-teal-100 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 id="stats-title" class="text-base font-bold text-slate-800">行者時數統計</h2>
-            <p class="text-xs text-slate-500">彙整當月排班數、已出席班數與核定時數</p>
+            <h2 class="text-base font-bold text-slate-800">自訂編輯行者名單</h2>
+            <p class="text-xs text-slate-500 mt-0.5">可單筆新增或移除行者，亦可批次貼上多行名單一鍵更新（自動去除空白與重複）</p>
           </div>
-          <button type="button" onclick="exportStatsCSV()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs transition self-start sm:self-auto">
-            匯出 CSV（Excel 用）
+          <span id="volunteer-count-badge" class="text-xs font-bold bg-teal-50 text-teal-700 px-3 py-1 rounded-full self-start sm:self-auto">共 0 位行者</span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="new-volunteer-input" type="text" placeholder="輸入行者姓名或法號，例如：王大明（觀慧）" onkeydown="if(event.key==='Enter'){event.preventDefault();addSingleVolunteer();}" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+          <button type="button" onclick="addSingleVolunteer()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs transition shrink-0">
+            + 新增行者
           </button>
         </div>
+
+        <div id="admin-volunteer-chips" class="flex flex-wrap gap-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 min-h-[52px]"></div>
+
+        <div class="pt-3 border-t border-slate-100 space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <label for="batch-volunteers-textarea" class="text-xs font-bold text-slate-700">批次編輯名單（每行一位）</label>
+            <button type="button" onclick="resetDefaultVolunteers()" class="text-xs font-semibold text-teal-700 hover:underline self-start sm:self-auto">
+              還原預設名單
+            </button>
+          </div>
+          <textarea id="batch-volunteers-textarea" rows="5" placeholder="每行輸入一位行者姓名/法號..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-500"></textarea>
+          <div class="flex justify-end">
+            <button type="button" onclick="saveBatchVolunteers()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition">
+              批次更新 / 儲存行者名單
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 行者名單與時數統計 -->
+      <div class="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 id="stats-title" class="text-base font-bold text-slate-800">行者出勤時數統計報表</h2>
+            <p class="text-xs text-slate-500">彙整當月排班數、已出席班數、出勤狀態與核定出勤時數，可一鍵下載 Excel</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button type="button" onclick="downloadAttendanceReportExcel()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition inline-flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              下載 Excel 報表（.xls）
+            </button>
+            <button type="button" onclick="exportStatsCSV()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs transition">
+              匯出 CSV
+            </button>
+          </div>
+        </div>
+        <div id="admin-attendance-summary" class="px-4 sm:px-5 py-3 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-slate-600"></div>
         <div class="overflow-x-auto max-h-80 overflow-y-auto">
           <table class="w-full text-left border-collapse">
             <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
@@ -503,8 +548,9 @@ function doPost(e) {
                 <th class="py-2.5 px-4 font-bold">行者姓名</th>
                 <th class="py-2.5 px-4 font-bold text-center">已排班數</th>
                 <th class="py-2.5 px-4 font-bold text-center">已出席</th>
-                <th class="py-2.5 px-4 font-bold text-center">核定時數</th>
-                <th class="py-2.5 px-4 font-bold">班次明細</th>
+                <th class="py-2.5 px-4 font-bold text-center">請假/缺席</th>
+                <th class="py-2.5 px-4 font-bold text-center">出勤核定時數</th>
+                <th class="py-2.5 px-4 font-bold">班次出勤明細</th>
               </tr>
             </thead>
             <tbody id="admin-stats-body" class="divide-y divide-slate-100 text-sm"></tbody>
@@ -1719,11 +1765,18 @@ function doPost(e) {
         const outDone = Boolean(rec.checkOutTime);
         return `
           <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-            <label for="gen-holidays" class="block text-xs font-semibold text-slate-600 mb-1">國定假日（幾號，逗號分隔）</label>
-            <input id="gen-holidays" type="text" placeholder="例如：1, 28（可留空）" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-          </div>
-            <div class="flex items-center gap-2">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-sm font-bold text-slate-800">${escapeHtml(shift.label)}</span>
+                <span class="text-xs font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">表定 ${shift.hours}h</span>
+                <span class="text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-md">${rec.attendance === 'PRESENT' ? `已出席（${rec.approvedHours ?? shift.hours}h）` : '待簽到退'}</span>
+              </div>
+              <div class="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                <span>簽到：<strong class="text-slate-700">${rec.checkInTime || '尚未簽到'}</strong></span>
+                <span>簽退：<strong class="text-slate-700">${rec.checkOutTime || '尚未簽退'}</strong></span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
               <button type="button" onclick="performCheckIn('${rec.id}')" ${inDone ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl text-xs font-bold ${inDone ? 'bg-emerald-100 text-emerald-700 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 text-white'}">${inDone ? '已簽到' : '簽到'}</button>
               <button type="button" onclick="performCheckOut('${rec.id}')" ${!inDone || outDone ? 'disabled' : ''} class="px-3.5 py-2 rounded-xl text-xs font-bold ${outDone ? 'bg-slate-200 text-slate-600 cursor-not-allowed' : (!inDone ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-amber-500 hover:bg-amber-600 text-white')}">${outDone ? '已簽退' : '簽退'}</button>
             </div>
@@ -1879,33 +1932,221 @@ function doPost(e) {
     }
 
     // ==================== 後台操作 ====================
+    function buildAttendanceReportRows(md) {
+      const shiftMap = {};
+      (md.shifts || []).forEach(s => { shiftMap[s.id] = s; });
+
+      const names = Array.from(new Set([
+        ...(appState.volunteers || []),
+        ...(md.records || []).map(r => r && r.volunteer).filter(Boolean)
+      ]));
+
+      let grandScheduled = 0;
+      let grandPresent = 0;
+      let grandLeaveOrAbsent = 0;
+      let grandHours = 0;
+
+      const rows = names.map((name, idx) => {
+        const mine = (md.records || []).filter(r => r && r.volunteer === name);
+        let present = 0;
+        let leaveOrAbsent = 0;
+        let hrs = 0;
+
+        const details = mine.map(r => {
+          const s = shiftMap[r.shiftId];
+          if (!s) return '';
+          const status = r.attendance || 'PENDING';
+          const h = typeof r.approvedHours === 'number'
+            ? r.approvedHours
+            : (status === 'LEAVE' || status === 'ABSENT' ? 0 : s.hours);
+
+          if (status === 'PRESENT') {
+            present++;
+            hrs += h;
+          } else if (status === 'LEAVE' || status === 'ABSENT') {
+            leaveOrAbsent++;
+            hrs += h;
+          } else {
+            hrs += h;
+          }
+
+          const statusText = status === 'PRESENT'
+            ? '已出席'
+            : (status === 'LEAVE' ? '請假' : (status === 'ABSENT' ? '未到/缺席' : '待簽到退'));
+          const timeText = (r.checkInTime || r.checkOutTime)
+            ? ` ${r.checkInTime || '--:--'}~${r.checkOutTime || '--:--'}`
+            : '';
+          return `${s.label}（${statusText}${timeText}・${h}h）`;
+        }).filter(Boolean);
+
+        grandScheduled += mine.length;
+        grandPresent += present;
+        grandLeaveOrAbsent += leaveOrAbsent;
+        grandHours += hrs;
+
+        return {
+          index: idx + 1,
+          name,
+          scheduledCount: mine.length,
+          presentCount: present,
+          leaveOrAbsentCount: leaveOrAbsent,
+          approvedHours: hrs,
+          detailText: details.join('、') || '-'
+        };
+      });
+
+      return {
+        rows,
+        summary: {
+          volunteerCount: names.length,
+          grandScheduled,
+          grandPresent,
+          grandLeaveOrAbsent,
+          grandHours
+        }
+      };
+    }
+
+    function downloadAttendanceReportExcel() {
+      if (!isAdminAuthenticated) return;
+      try {
+        const md = getCurrentMonthData();
+        const { rows, summary } = buildAttendanceReportRows(md);
+        const titleText = `菩薩寺大殿知客行者出勤時數統計報表（${md.year} 年 ${md.month} 月）`;
+
+        const tableRowsHtml = rows.map(r => `
+          <tr>
+            <td style="text-align:center;">${r.index}</td>
+            <td>${escapeHtml(r.name)}</td>
+            <td style="text-align:center;">${r.scheduledCount}</td>
+            <td style="text-align:center;">${r.presentCount}</td>
+            <td style="text-align:center;">${r.leaveOrAbsentCount}</td>
+            <td style="text-align:center;font-weight:bold;">${r.approvedHours}</td>
+            <td>${escapeHtml(r.detailText)}</td>
+          </tr>
+        `).join('');
+
+        const htmlContent = `
+          <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                xmlns:x="urn:schemas-microsoft-com:office:excel"
+                xmlns="http://www.w3.org/TR/REC-html40">
+          <head>
+            <meta charset="utf-8" />
+            <style>
+              table { border-collapse: collapse; font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; font-size: 12pt; }
+              th, td { border: 1px solid #cbd5e1; padding: 6px 10px; vertical-align: middle; }
+              th { background-color: #0f766e; color: #ffffff; font-weight: bold; }
+              .title-row td { border: none; font-size: 15pt; font-weight: bold; padding: 8px 4px; color: #0f172a; }
+              .meta-row td { border: none; font-size: 10.5pt; color: #475569; padding: 2px 4px 10px 4px; }
+              .total-row td { background-color: #f0fdfa; font-weight: bold; color: #115e59; }
+            </style>
+          </head>
+          <body>
+            <table>
+              <tr class="title-row"><td colspan="7">${escapeHtml(titleText)}</td></tr>
+              <tr class="meta-row"><td colspan="7">匯出時間：${escapeHtml(formatNowTimestamp())}　｜　統計人數：${summary.volunteerCount} 位</td></tr>
+              <thead>
+                <tr>
+                  <th>編號</th>
+                  <th>行者姓名</th>
+                  <th>已排班數</th>
+                  <th>已出席班數</th>
+                  <th>請假/缺席</th>
+                  <th>出勤核定時數（小時）</th>
+                  <th>班次出勤明細</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${tableRowsHtml}
+                <tr class="total-row">
+                  <td colspan="2" style="text-align:center;">合計</td>
+                  <td style="text-align:center;">${summary.grandScheduled}</td>
+                  <td style="text-align:center;">${summary.grandPresent}</td>
+                  <td style="text-align:center;">${summary.grandLeaveOrAbsent}</td>
+                  <td style="text-align:center;">${summary.grandHours}</td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </body>
+          </html>
+        `;
+
+        const blob = new Blob(['\ufeff' + htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `菩薩寺行者出勤時數統計_${md.year}年${String(md.month).padStart(2, '0')}月.xls`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast(`已下載「${md.year} 年 ${md.month} 月」行者出勤時數 Excel 報表！`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('下載 Excel 報表時發生錯誤，請稍後再試。', 'error');
+      }
+    }
+
+    function exportStatsCSV() {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData();
+      const { rows, summary } = buildAttendanceReportRows(md);
+      let csv = '\uFEFF編號,行者姓名,已排班數,已出席班數,請假/缺席,出勤核定時數(小時),班次出勤明細\n';
+      rows.forEach(r => {
+        csv += `${r.index},"${r.name.replace(/"/g, '""')}",${r.scheduledCount},${r.presentCount},${r.leaveOrAbsentCount},${r.approvedHours},"${r.detailText.replace(/"/g, '""')}"\n`;
+      });
+      csv += `,"合計",${summary.grandScheduled},${summary.grandPresent},${summary.grandLeaveOrAbsent},${summary.grandHours},\n`;
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `菩薩寺行者出勤時數統計_${md.year}年${String(md.month).padStart(2, '0')}月.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('已匯出 CSV 報表！', 'success');
+    }
+
     function renderAdminView() {
       if (!isAdminAuthenticated) return;
       const gasInput = document.getElementById('gas-webhook-url');
       if (gasInput && document.activeElement !== gasInput) gasInput.value = gasWebhookUrl;
 
       const md = getCurrentMonthData();
-      document.getElementById('stats-title').textContent = `行者時數統計（${md.year} 年 ${md.month} 月）`;
-      document.getElementById('record-count-badge').textContent = `共 ${md.records.length} 筆`;
-
       const shiftMap = {};
-      md.shifts.forEach(s => { shiftMap[s.id] = s; });
-      const names = Array.from(new Set([...appState.volunteers, ...md.records.map(r => r.volunteer).filter(Boolean)]));
+      (md.shifts || []).forEach(s => { shiftMap[s.id] = s; });
 
-      document.getElementById('admin-stats-body').innerHTML = names.map(name => {
-        const mine = md.records.filter(r => r.volunteer === name);
-        let present = 0;
-        let hrs = 0;
-        const list = mine.map(r => {
-          const s = shiftMap[r.shiftId];
-          if (!s) return '';
-          const h = typeof r.approvedHours === 'number' ? r.approvedHours : s.hours;
-          if (r.attendance === 'PRESENT') present++;
-          hrs += h;
-          return `${s.label}（${h}h）`;
-        }).filter(Boolean);
-        return `<tr><td class="py-2.5 px-4 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(name)}</td><td class="py-2.5 px-4 text-center">${mine.length}</td><td class="py-2.5 px-4 text-center text-emerald-700 font-semibold">${present}</td><td class="py-2.5 px-4 text-center text-teal-700 font-bold">${hrs}</td><td class="py-2.5 px-4 text-xs text-slate-600">${list.join('、') || '-'}</td></tr>`;
-      }).join('');
+      document.getElementById('stats-title').textContent = `行者出勤時數統計報表（${md.year} 年 ${md.month} 月）`;
+      document.getElementById('record-count-badge').textContent = `共 ${md.records.length} 筆`;
+      const volCountBadge = document.getElementById('volunteer-count-badge');
+      if (volCountBadge) volCountBadge.textContent = `共 ${appState.volunteers.length} 位行者`;
+      renderVolunteerEditor();
+
+      const { rows, summary } = buildAttendanceReportRows(md);
+      const summaryEl = document.getElementById('admin-attendance-summary');
+      if (summaryEl) {
+        summaryEl.innerHTML = `
+          <span>統計行者：<strong class="text-slate-800">${summary.volunteerCount}</strong> 位</span>
+          <span>總排班：<strong class="text-slate-800">${summary.grandScheduled}</strong> 班</span>
+          <span>已出席：<strong class="text-emerald-700">${summary.grandPresent}</strong> 班</span>
+          <span>請假/缺席：<strong class="text-amber-700">${summary.grandLeaveOrAbsent}</strong> 班</span>
+          <span>出勤核定總時數：<strong class="text-teal-700">${summary.grandHours}</strong> 小時</span>
+        `;
+      }
+
+      document.getElementById('admin-stats-body').innerHTML = rows.map(r => `
+        <tr>
+          <td class="py-2.5 px-4 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(r.name)}</td>
+          <td class="py-2.5 px-4 text-center">${r.scheduledCount}</td>
+          <td class="py-2.5 px-4 text-center text-emerald-700 font-semibold">${r.presentCount}</td>
+          <td class="py-2.5 px-4 text-center text-amber-700 font-semibold">${r.leaveOrAbsentCount}</td>
+          <td class="py-2.5 px-4 text-center text-teal-700 font-bold">${r.approvedHours}h</td>
+          <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(r.detailText)}</td>
+        </tr>
+      `).join('');
 
       document.getElementById('admin-records-body').innerHTML = md.records.length === 0
         ? '<tr><td colspan="5" class="py-6 text-center text-slate-400">本月尚無登記紀錄</td></tr>'
@@ -1913,6 +2154,108 @@ function doPost(e) {
             const s = shiftMap[rec.shiftId];
             return `<tr><td class="py-2.5 px-4 text-xs text-slate-500 whitespace-nowrap">${escapeHtml(rec.timestamp)}</td><td class="py-2.5 px-4 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(rec.volunteer)}</td><td class="py-2.5 px-4 text-slate-700 whitespace-nowrap">${s ? escapeHtml(s.label) : escapeHtml(rec.shiftId)}</td><td class="py-2.5 px-4 text-center">${s ? s.hours + 'h' : '-'}</td><td class="py-2.5 px-4 text-center"><button type="button" onclick="deleteRecord('${rec.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold">刪除</button></td></tr>`;
           }).join('');
+    }
+
+    function renderVolunteerEditor(forceSyncTextarea = false) {
+      const chipsEl = document.getElementById('admin-volunteer-chips');
+      const textarea = document.getElementById('batch-volunteers-textarea');
+      if (!chipsEl) return;
+
+      if (!Array.isArray(appState.volunteers) || appState.volunteers.length === 0) {
+        chipsEl.innerHTML = '<span class="text-xs text-slate-400 self-center">目前行者名單為空，請於上方新增或批次貼上名單。</span>';
+      } else {
+        chipsEl.innerHTML = appState.volunteers.map(name => `
+          <span class="inline-flex items-center gap-1.5 bg-white border border-teal-200 text-slate-800 px-3 py-1 rounded-full text-xs font-bold shadow-2xs">
+            <span>${escapeHtml(name)}</span>
+            <button type="button" onclick="removeSingleVolunteer('${escapeJsAttr(name)}')" title="移除此行者" class="text-slate-400 hover:text-rose-600 font-bold leading-none">×</button>
+          </span>
+        `).join('');
+      }
+
+      if (textarea && (forceSyncTextarea || document.activeElement !== textarea)) {
+        textarea.value = appState.volunteers.join('\n');
+      }
+    }
+
+    function addSingleVolunteer() {
+      if (!isAdminAuthenticated) return;
+      const input = document.getElementById('new-volunteer-input');
+      const raw = (input ? input.value : '').trim();
+      if (!raw) {
+        showToast('請先輸入行者姓名或法號！', 'error');
+        if (input) input.focus();
+        return;
+      }
+      if (appState.volunteers.includes(raw)) {
+        showToast(`「${raw}」已存在於行者名單中。`, 'error');
+        return;
+      }
+      appState.volunteers.push(raw);
+      if (input) input.value = '';
+      saveState();
+      renderAll();
+      renderVolunteerEditor(true);
+      showToast(`已新增行者「${raw}」！`, 'success');
+    }
+
+    function removeSingleVolunteer(name) {
+      if (!isAdminAuthenticated) return;
+      openModal(
+        '確認移除行者',
+        `確定要從目前行者名單移除「${name}」嗎？既有登記紀錄仍會保留供查核。`,
+        () => {
+          appState.volunteers = appState.volunteers.filter(v => v !== name);
+          const sel = document.getElementById('volunteer-select');
+          if (sel && sel.value === name) {
+            sel.value = '';
+            selectedShiftIds.clear();
+          }
+          saveState();
+          renderAll();
+          renderVolunteerEditor(true);
+          showToast(`已將「${name}」移出目前行者名單。`, 'success');
+        }
+      );
+    }
+
+    function saveBatchVolunteers() {
+      if (!isAdminAuthenticated) return;
+      const textarea = document.getElementById('batch-volunteers-textarea');
+      if (!textarea) return;
+      const lines = textarea.value
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+      const uniqueList = Array.from(new Set(lines));
+      if (uniqueList.length === 0) {
+        showToast('請至少輸入一位行者姓名！', 'error');
+        return;
+      }
+      appState.volunteers = uniqueList;
+      const sel = document.getElementById('volunteer-select');
+      if (sel && sel.value && !uniqueList.includes(sel.value)) {
+        sel.value = '';
+        selectedShiftIds.clear();
+      }
+      saveState();
+      renderAll();
+      renderVolunteerEditor(true);
+      showToast(`已更新行者名單（共 ${uniqueList.length} 位）！`, 'success');
+    }
+
+    function resetDefaultVolunteers() {
+      if (!isAdminAuthenticated) return;
+      openModal(
+        '還原預設名單',
+        '確定要將行者名單還原為預設的 17 位行者嗎？',
+        () => {
+          appState.volunteers = DEFAULT_VOLUNTEERS.slice();
+          saveState();
+          renderAll();
+          renderVolunteerEditor(true);
+          showToast('已還原預設行者名單。', 'success');
+        }
+      );
     }
 
     function deleteRecord(recId) {
@@ -2101,6 +2444,10 @@ function doPost(e) {
 
     function escapeHtml(str) {
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function escapeJsAttr(str) {
+      return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     }
 
     function formatNowTimestamp() {
