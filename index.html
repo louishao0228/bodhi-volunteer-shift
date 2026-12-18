@@ -23,7 +23,8 @@
     }
     @media (max-width: 640px) {
       .calendar-grid-shell { min-width: 560px; }
-      .touch-btn { min-height: 40px; }
+      .touch-btn { min-height: 44px; }
+      .mobile-slot-btn { min-height: 46px; }
     }
   </style>
 </head>
@@ -137,12 +138,19 @@
       </div>
 
       <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-2xs border border-slate-200/80">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5 sm:mb-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5 sm:mb-4">
           <div>
             <h2 class="text-base font-bold text-slate-800">2. 點選值班時段（可多選）</h2>
             <p class="text-xs text-slate-500 mt-0.5">送出前將自動比對雲端最新名額並合併紀錄，防止超額登記。</p>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-lg" role="group" aria-label="登記版面切換">
+              <button type="button" id="btn-reg-mode-list" onclick="setRegisterLayoutMode('list')" class="px-2.5 py-1 rounded-md text-xs font-bold bg-white text-teal-700 shadow-2xs transition">清單</button>
+              <button type="button" id="btn-reg-mode-calendar" onclick="setRegisterLayoutMode('calendar')" class="px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 transition">月曆</button>
+            </div>
+            <button type="button" id="toggle-open-only-btn" onclick="toggleOpenOnlyFilter()" class="px-2.5 py-1 rounded-lg text-xs font-bold border border-emerald-200 bg-emerald-50/80 text-emerald-800 transition">
+              只看可登記
+            </button>
             <button type="button" id="clear-selection-btn" onclick="clearSelectedShifts()" class="hidden px-2.5 py-1 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">清除已選</button>
             <span id="register-month-hint" class="text-xs font-medium text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg"></span>
           </div>
@@ -604,6 +612,8 @@
     let isAdminAuthenticated = false;
     let authModalMode = 'login';
     let overviewViewMode = 'calendar';
+    let registerLayoutMode = window.innerWidth < 640 ? 'list' : 'calendar';
+    let onlyOpenShiftsFilter = false;
     let visitorReportScope = 'month';
     let pendingModalAction = null;
     let pendingCheckOutRecordId = null;
@@ -642,7 +652,7 @@
         const isHoliday = holidays.includes(day);
         const dd = String(day).padStart(2, '0');
         const dateKey = `${year}-${mm}-${dd}`;
-        const datePrefix = `${month}/${day}(${WEEK_NAMES[dow]})${isHoliday ? '★' : ''}`;
+        const datePrefix = `${month}/${day}(${WEEK_NAMES[(dow + 6) % 7]})${isHoliday ? '★' : ''}`;
         if (dow === 0 || dow === 6 || isHoliday) {
           shifts.push({ id: `${dateKey}-AM`, dateKey, datePrefix, slotType: 'AM', label: `${datePrefix} 09-12`, hours: 3, needed: defaultNeeded, isHoliday });
           shifts.push({ id: `${dateKey}-PM`, dateKey, datePrefix, slotType: 'PM', label: `${datePrefix} 13-18`, hours: 5, needed: defaultNeeded, isHoliday });
@@ -920,18 +930,139 @@
     function renderVolunteerDropdown() { const s1 = document.getElementById('volunteer-select'), s2 = document.getElementById('checkin-volunteer-select'), prev = s1.value || s2.value; const html = ['<option value="">-- 請選擇行者 --</option>'].concat(appState.volunteers.map(v => `<option value="${escapeHtml(v)}" ${v === prev ? 'selected' : ''}>${escapeHtml(v)}</option>`)).join(''); s1.innerHTML = html; s2.innerHTML = html; }
     function getMondayFirstOffset(year, month, day = 1) { return (new Date(year, month - 1, day).getDay() + 6) % 7; }
 
+    function setRegisterLayoutMode(mode) {
+      registerLayoutMode = mode;
+      const listBtn = document.getElementById('btn-reg-mode-list');
+      const calBtn = document.getElementById('btn-reg-mode-calendar');
+      if (listBtn && calBtn) {
+        listBtn.className = mode === 'list'
+          ? 'px-2.5 py-1 rounded-md text-xs font-bold bg-white text-teal-700 shadow-2xs transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 transition';
+        calBtn.className = mode === 'calendar'
+          ? 'px-2.5 py-1 rounded-md text-xs font-bold bg-white text-teal-700 shadow-2xs transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 transition';
+      }
+      renderRegisterView();
+    }
+
+    function toggleOpenOnlyFilter() {
+      onlyOpenShiftsFilter = !onlyOpenShiftsFilter;
+      const btn = document.getElementById('toggle-open-only-btn');
+      if (btn) {
+        btn.className = onlyOpenShiftsFilter
+          ? 'px-2.5 py-1 rounded-lg text-xs font-bold border border-teal-600 bg-teal-600 text-white transition'
+          : 'px-2.5 py-1 rounded-lg text-xs font-bold border border-emerald-200 bg-emerald-50/80 text-emerald-800 transition';
+      }
+      renderRegisterView();
+    }
+
     function renderRegisterView() {
       const md = getCurrentMonthData(), name = document.getElementById('volunteer-select').value;
       document.getElementById('register-month-hint').textContent = `${md.year} 年 ${md.month} 月（${md.shifts.length} 時段）`;
       document.getElementById('clear-selection-btn').classList.toggle('hidden', selectedShiftIds.size === 0);
-      const byDate = new Map(); md.shifts.forEach(s => { if (!byDate.has(s.dateKey)) byDate.set(s.dateKey, []); byDate.get(s.dateKey).push(s); });
+
+      const listBtn = document.getElementById('btn-reg-mode-list');
+      const calBtn = document.getElementById('btn-reg-mode-calendar');
+      if (listBtn && calBtn) {
+        listBtn.className = registerLayoutMode === 'list'
+          ? 'px-2.5 py-1 rounded-md text-xs font-bold bg-white text-teal-700 shadow-2xs transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 transition';
+        calBtn.className = registerLayoutMode === 'calendar'
+          ? 'px-2.5 py-1 rounded-md text-xs font-bold bg-white text-teal-700 shadow-2xs transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-bold text-slate-600 transition';
+      }
+
+      const byDate = new Map();
+      md.shifts.forEach(s => {
+        if (!byDate.has(s.dateKey)) byDate.set(s.dateKey, []);
+        byDate.get(s.dateKey).push(s);
+      });
+
+      const container = document.getElementById('shift-groups-container');
+
+      if (registerLayoutMode === 'list') {
+        const days = new Date(md.year, md.month, 0).getDate();
+        const mm = String(md.month).padStart(2, '0');
+        const cards = [];
+
+        for (let d = 1; d <= days; d++) {
+          const key = `${md.year}-${mm}-${String(d).padStart(2, '0')}`;
+          const dow = new Date(md.year, md.month - 1, d).getDay();
+          const isHol = md.holidays.includes(d);
+          const rawList = byDate.get(key) || [];
+          const list = onlyOpenShiftsFilter
+            ? rawList.filter(s => {
+                const rem = Math.max(0, s.needed - getShiftBookedCount(md, s.id));
+                const mine = isVolunteerBookedShift(md, s.id, name);
+                return rem > 0 && !mine;
+              })
+            : rawList;
+
+          if (!list.length) continue;
+
+          const am = rawList.find(x => x.slotType === 'AM');
+          const pm = rawList.find(x => x.slotType === 'PM');
+          const amOpen = am && !isVolunteerBookedShift(md, am.id, name) && getShiftBookedCount(md, am.id) < am.needed;
+          const pmOpen = pm && !isVolunteerBookedShift(md, pm.id, name) && getShiftBookedCount(md, pm.id) < pm.needed;
+          const bothSel = Boolean(am && pm && selectedShiftIds.has(am.id) && selectedShiftIds.has(pm.id));
+          const quickBtn = (am && pm && (amOpen && pmOpen || bothSel))
+            ? `<button type="button" onclick="toggleFullDay('${am.id}','${pm.id}')" class="px-2.5 py-1 rounded-lg text-xs font-bold touch-btn ${bothSel ? 'bg-amber-500 text-white' : 'bg-amber-100 text-amber-900 border border-amber-300'}">${bothSel ? '全天 8h ✓' : '全天 8h'}</button>`
+            : '';
+
+          const slotButtons = list.map(s => {
+            const booked = getShiftBookedCount(md, s.id);
+            const rem = Math.max(0, s.needed - booked);
+            const mine = isVolunteerBookedShift(md, s.id, name);
+            const sel = selectedShiftIds.has(s.id);
+            const dis = rem <= 0 || mine;
+            const timeLbl = s.slotType === 'AM' ? '上午 09-12 (3h)' : '下午 13-18 (5h)';
+            const statusText = mine ? '已排班' : rem <= 0 ? '已額滿' : `剩餘 ${rem} 位`;
+            const cls = mine
+              ? 'border-teal-200 bg-teal-50/80 text-teal-800 opacity-75 cursor-not-allowed'
+              : rem <= 0
+                ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                : sel
+                  ? 'border-teal-600 bg-teal-600 text-white shadow-2xs'
+                  : 'border-slate-200 bg-slate-50 hover:border-teal-400 text-slate-800';
+
+            return `
+              <button type="button" ${dis ? 'disabled' : ''} onclick="toggleShiftSelection('${s.id}')" class="mobile-slot-btn w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition ${cls}">
+                <span class="text-xs sm:text-sm font-bold">${timeLbl}</span>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${sel ? 'bg-white/20 text-white' : rem === 1 && !mine ? 'bg-amber-100 text-amber-800' : 'bg-white/90 text-slate-700'}">${statusText}</span>
+              </button>
+            `;
+          }).join('');
+
+          cards.push(`
+            <div class="rounded-2xl border p-3.5 space-y-2.5 ${isHol ? 'bg-amber-50/35 border-amber-200' : 'bg-white border-slate-200/90'}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold ${(dow === 0 || dow === 6 || isHol) ? 'text-rose-600' : 'text-slate-800'}">${md.month}/${d}（${WEEK_NAMES[(dow + 6) % 7]}）</span>
+                  ${isHol ? '<span class="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">國定★</span>' : ''}
+                </div>
+                ${quickBtn}
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${slotButtons}</div>
+            </div>
+          `);
+        }
+
+        container.innerHTML = cards.length
+          ? `<div class="space-y-2.5">${cards.join('')}</div>`
+          : `<div class="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-400">目前沒有符合篩選條件的可登記時段。</div>`;
+        return;
+      }
+
       const firstDow = getMondayFirstOffset(md.year, md.month, 1), days = new Date(md.year, md.month, 0).getDate(), mm = String(md.month).padStart(2, '0');
       const headers = WEEK_NAMES.map((w, i) => `<div class="py-2 text-center text-xs font-bold ${(i===5||i===6)?'text-rose-600':'text-slate-600'}">${w}</div>`).join('');
       const cells = [];
       for (let i = 0; i < firstDow; i++) cells.push(`<div class="min-h-[112px] rounded-xl bg-slate-50/50 border border-dashed border-slate-200/60"></div>`);
       for (let d = 1; d <= days; d++) {
-        const key = `${md.year}-${mm}-${String(d).padStart(2, '0')}`, dow = new Date(md.year, md.month - 1, d).getDay(), isHol = md.holidays.includes(d), list = byDate.get(key) || [];
-        const am = list.find(x => x.slotType === 'AM'), pm = list.find(x => x.slotType === 'PM'), canFull = Boolean(am && pm), bothSel = canFull && selectedShiftIds.has(am.id) && selectedShiftIds.has(pm.id);
+        const key = `${md.year}-${mm}-${String(d).padStart(2, '0')}`, dow = new Date(md.year, md.month - 1, d).getDay(), isHol = md.holidays.includes(d), rawList = byDate.get(key) || [];
+        const list = onlyOpenShiftsFilter
+          ? rawList.filter(s => Math.max(0, s.needed - getShiftBookedCount(md, s.id)) > 0 && !isVolunteerBookedShift(md, s.id, name))
+          : rawList;
+        const am = rawList.find(x => x.slotType === 'AM'), pm = rawList.find(x => x.slotType === 'PM'), canFull = Boolean(am && pm), bothSel = canFull && selectedShiftIds.has(am.id) && selectedShiftIds.has(pm.id);
         const quickBtn = canFull ? `<button type="button" onclick="toggleFullDay('${am.id}','${pm.id}')" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${bothSel?'bg-amber-500 text-white':'bg-amber-100 text-amber-900'}">${bothSel?'全天8h✓':'全天8h'}</button>` : '';
         const slots = list.map(s => {
           const rem = Math.max(0, s.needed - getShiftBookedCount(md, s.id)), mine = isVolunteerBookedShift(md, s.id, name), sel = selectedShiftIds.has(s.id), dis = rem <= 0 || mine, timeLbl = s.slotType === 'AM' ? '09-12' : '13-18';
@@ -940,7 +1071,7 @@
         }).join('');
         cells.push(`<div class="min-h-[112px] rounded-xl border p-2 flex flex-col justify-between gap-1.5 ${isHol?'bg-amber-50/40 border-amber-200':'bg-white border-slate-200'}"><div class="flex items-center justify-between"><span class="text-xs font-bold ${(dow===0||dow===6||isHol)?'text-rose-600':'text-slate-700'}">${d}${isHol?'★':''}</span>${quickBtn}</div><div class="space-y-1">${slots}</div></div>`);
       }
-      document.getElementById('shift-groups-container').innerHTML = `<div class="overflow-x-auto pb-1"><div class="calendar-grid-shell min-w-[660px]"><div class="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1.5">${headers}</div><div class="grid grid-cols-7 gap-1.5 sm:gap-2">${cells.join('')}</div></div></div>`;
+      container.innerHTML = `<div class="overflow-x-auto pb-1"><div class="calendar-grid-shell min-w-[660px]"><div class="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1.5">${headers}</div><div class="grid grid-cols-7 gap-1.5 sm:gap-2">${cells.join('')}</div></div></div>`;
     }
 
     function renderCheckinView() {
