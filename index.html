@@ -768,11 +768,12 @@
         if (data && data.state && typeof data.state === 'object') {
           const remoteTs = Number(data.updatedAt || data.state.lastUpdatedAt || 0);
           const localTs = Number(appState.lastUpdatedAt || 0);
-          if (remoteTs > localTs) {
+          const noticeChanged = typeof data.state.residentNotice === 'string' && data.state.residentNotice !== appState.residentNotice;
+          if (remoteTs > localTs || noticeChanged) {
             isApplyingRemoteState = true;
             const prevRecs = {};
             Object.keys(appState.monthsData || {}).forEach(k => { prevRecs[k] = (appState.monthsData[k] && appState.monthsData[k].records) || []; });
-            appState = normalizeIncomingState(data.state, remoteTs);
+            appState = normalizeIncomingState(data.state, Math.max(remoteTs, localTs));
             Object.keys(appState.monthsData || {}).forEach(k => {
               if (prevRecs[k] && prevRecs[k].length) appState.monthsData[k].records = mergeMonthRecordsSafely(appState.monthsData[k].records, prevRecs[k]);
             });
@@ -780,7 +781,7 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
             renderAll();
             isApplyingRemoteState = false;
-            if (showFeedback) showToast('已同步雲端最新班表。', 'success');
+            if (showFeedback) showToast('已同步雲端最新班表與常住公告。', 'success');
           } else if (showFeedback) showToast('目前已是雲端最新版本。', 'success');
         }
         const label = document.getElementById('last-sync-time-label');
@@ -808,7 +809,13 @@
             isApplyingRemoteState = true;
             const prevRecs = {};
             Object.keys(appState.monthsData || {}).forEach(k => { prevRecs[k] = (appState.monthsData[k] && appState.monthsData[k].records) || []; });
+            const keptNotice = appState.residentNotice;
+            const keptNoticeAt = appState.residentNoticeUpdatedAt;
             appState = normalizeIncomingState(json.state, Number(json.updatedAt || Date.now()));
+            if (keptNotice && !appState.residentNotice) {
+              appState.residentNotice = keptNotice;
+              appState.residentNoticeUpdatedAt = keptNoticeAt;
+            }
             Object.keys(appState.monthsData || {}).forEach(k => {
               if (prevRecs[k]) appState.monthsData[k].records = mergeMonthRecordsSafely(appState.monthsData[k].records, prevRecs[k]);
             });
@@ -875,7 +882,11 @@
           if (cloudData && cloudData.state && Number(cloudData.updatedAt || 0) >= Number(appState.lastUpdatedAt || 0)) {
             isApplyingRemoteState = true;
             const merged = normalizeIncomingState(cloudData.state, Number(cloudData.updatedAt || 0));
-            appState.monthsData = merged.monthsData; appState.volunteers = merged.volunteers; appState.lastUpdatedAt = merged.lastUpdatedAt;
+            appState.monthsData = merged.monthsData;
+            appState.volunteers = merged.volunteers;
+            appState.residentNotice = merged.residentNotice;
+            appState.residentNoticeUpdatedAt = merged.residentNoticeUpdatedAt;
+            appState.lastUpdatedAt = merged.lastUpdatedAt;
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
             isApplyingRemoteState = false;
           }
@@ -1255,19 +1266,6 @@
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `行者時數統計_${summary.scopeFileTag}.csv`; a.click();
     }
 
-    function exportVisitorReportExcel() {
-      const rows = getFilteredVisitorRows(), hallSum = rows.reduce((s, x) => s + x.hall, 0), copySum = rows.reduce((s, x) => s + x.copy, 0), scopeLabel = visitorReportScope === 'day' ? '當日' : visitorReportScope === 'month' ? '當月' : '當年';
-      downloadExcelTable(`參訪與寫經人次統計_${scopeLabel}_${document.getElementById('visitor-report-date').value || formatTodayDateKey()}.xls`, ['日期', '班次', '大殿參訪人次', '寫經堂寫經人次', '填報行者'], rows.map(r => [r.dateKey, r.label, r.hall, r.copy, r.volunteer]), ['合計', '', hallSum, copySum, '']);
-      showToast('已下載人次統計 Excel 報表！', 'success');
-    }
-
-    function exportStatsCSV() {
-      const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s])), names = Array.from(new Set([...appState.volunteers, ...md.records.map(r => r.volunteer).filter(Boolean)]));
-      let csv = '\uFEFF編號,行者姓名,已排班數,已出席,請假/缺席,核定時數\n';
-      names.forEach((name, i) => { const recs = md.records.filter(r => r.volunteer === name), present = recs.filter(r => r.attendance === 'PRESENT').length, lo = recs.filter(r => r.attendance === 'LEAVE' || r.attendance === 'ABSENT').length, hours = recs.reduce((acc, r) => acc + (typeof r.approvedHours === 'number' ? r.approvedHours : (shiftMap[r.shiftId]?.hours || 0)), 0); csv += `${i+1},"${name}",${recs.length},${present},${lo},${hours}\n`; });
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `行者時數統計_${md.year}年${md.month}月.csv`; a.click();
-    }
-
     function downloadMonthlySchedulePng() {
       const md = getCurrentMonthData(), canvas = document.createElement('canvas'); canvas.width = 2400; canvas.height = 1600; const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1304,7 +1302,7 @@
     function closeAuthModal() { const m = document.getElementById('admin-auth-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function handleAuthSubmit(e) { e.preventDefault(); const errEl = document.getElementById('auth-error-msg'); if (authModalMode === 'login') { if (document.getElementById('admin-password-input').value === appState.adminPassword) { isAdminAuthenticated = true; closeAuthModal(); switchTab('admin'); showToast('已登入管理後台', 'success'); } else { errEl.textContent = '密碼錯誤'; errEl.classList.remove('hidden'); } } else { const oldP = document.getElementById('old-admin-password').value, newP = document.getElementById('admin-password-input').value, confP = document.getElementById('confirm-admin-password').value; if (oldP !== appState.adminPassword) { errEl.textContent = '目前密碼不正確'; errEl.classList.remove('hidden'); return; } if (newP.length < 4 || newP !== confP) { errEl.textContent = '新密碼至少 4 碼且兩次需一致'; errEl.classList.remove('hidden'); return; } appState.adminPassword = newP; saveState(); closeAuthModal(); showToast('密碼已更新', 'success'); } }
     function logoutAdmin() { isAdminAuthenticated = false; switchTab('register'); showToast('已登出管理後台', 'success'); }
-    function saveResidentNotice() { appState.residentNotice = document.getElementById('resident-notice-textarea').value.trim(); appState.residentNoticeUpdatedAt = formatNowTimestamp(); saveState(); renderAll(); showToast('已發布常住公告', 'success'); }
+    function saveResidentNotice() { appState.residentNotice = document.getElementById('resident-notice-textarea').value.trim(); appState.residentNoticeUpdatedAt = formatNowTimestamp(); saveState(false); renderAll(); if (gasWebhookUrl) pushStateToCloud(true, true); else showToast('已發布常住公告（本機）', 'success'); }
     function addSingleVolunteer() { const inp = document.getElementById('new-volunteer-input'), v = inp.value.trim(); if (!v || appState.volunteers.includes(v)) return; appState.volunteers.push(v); inp.value = ''; saveState(); renderAll(); showToast(`已新增 ${v}`, 'success'); }
     function removeSingleVolunteer(v) { appState.volunteers = appState.volunteers.filter(x => x !== v); saveState(); renderAll(); showToast(`已移除 ${v}`, 'success'); }
     function saveBatchVolunteers() { const list = Array.from(new Set(document.getElementById('batch-volunteers-textarea').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))); if (!list.length) return; appState.volunteers = list; saveState(); renderAll(); showToast('已更新行者名單', 'success'); }
