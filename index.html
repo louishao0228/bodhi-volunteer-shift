@@ -648,54 +648,111 @@ function doPost(e) {
     let pendingModalAction = null;
     let toastTimer = null;
 
-    function initApp() {
-      gasWebhookUrl = (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
-      loadState();
-      renderAll();
-      if (gasWebhookUrl) {
-        syncFromCloudNow(false);
-        startCloudPolling();
+    function resolveInitialGasUrl() {
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        const queryGas = (params.get('gas') || params.get('cloud') || '').trim();
+        if (queryGas) {
+          localStorage.setItem(CLOUD_CONFIG_KEY, queryGas);
+          return queryGas;
+        }
+      } catch (e) {
+        console.warn('讀取網址參數失敗', e);
       }
+      return (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
     }
 
     function buildShiftsForMonth(year, month, holidays, defaultNeeded) {
       const daysInMonth = new Date(year, month, 0).getDate();
       const mm = String(month).padStart(2, '0');
       const shifts = [];
+      const holidaySet = new Set(Array.isArray(holidays) ? holidays : []);
 
       for (let day = 1; day <= daysInMonth; day++) {
-        const dow = new Date(year, month - 1, day).getDay();
-        const isHoliday = holidays.includes(day);
-        const wName = WEEK_NAMES[dow];
+        const dateObj = new Date(year, month - 1, day);
+        const dayOfWeek = dateObj.getDay();
+        const isHoliday = holidaySet.has(day);
+        const wName = WEEK_NAMES[dayOfWeek];
         const dd = String(day).padStart(2, '0');
         const dateKey = `${year}-${mm}-${dd}`;
         const star = isHoliday ? '★' : '';
         const datePrefix = `${month}/${day}(${wName})${star}`;
 
-        if (dow === 0 || dow === 6 || isHoliday) {
-          shifts.push({ id: `${dateKey}-AM`, dateKey, datePrefix, slotType: 'AM', label: `${datePrefix} 09-12`, hours: 3, needed: defaultNeeded, isHoliday });
-          shifts.push({ id: `${dateKey}-PM`, dateKey, datePrefix, slotType: 'PM', label: `${datePrefix} 13-18`, hours: 5, needed: defaultNeeded, isHoliday });
-        } else if (dow >= 3 && dow <= 5) {
-          shifts.push({ id: `${dateKey}-WD`, dateKey, datePrefix, slotType: 'WD', label: `${datePrefix} 13-16`, hours: 3, needed: defaultNeeded, isHoliday: false });
+        if (dayOfWeek === 0 || dayOfWeek === 6 || isHoliday) {
+          shifts.push({
+            id: `${dateKey}-AM`,
+            dateKey,
+            datePrefix,
+            slotType: 'AM',
+            label: `${datePrefix} 09-12`,
+            hours: 3,
+            needed: defaultNeeded,
+            isHoliday
+          });
+          shifts.push({
+            id: `${dateKey}-PM`,
+            dateKey,
+            datePrefix,
+            slotType: 'PM',
+            label: `${datePrefix} 13-18`,
+            hours: 5,
+            needed: defaultNeeded,
+            isHoliday
+          });
+        } else if (dayOfWeek >= 3 && dayOfWeek <= 5) {
+          shifts.push({
+            id: `${dateKey}-WD`,
+            dateKey,
+            datePrefix,
+            slotType: 'WD',
+            label: `${datePrefix} 13-16`,
+            hours: 3,
+            needed: defaultNeeded,
+            isHoliday: false
+          });
         }
       }
+
       return shifts;
     }
 
     function normalizeIncomingState(parsed, remoteTs) {
+      const safeParsed = (parsed && typeof parsed === 'object') ? parsed : {};
+      const monthsData = (safeParsed.monthsData && typeof safeParsed.monthsData === 'object')
+        ? safeParsed.monthsData
+        : {};
+
       const normalized = {
-        activeMonth: parsed.activeMonth || '2027-01',
-        adminPassword: parsed.adminPassword || DEFAULT_ADMIN_PASS,
-        residentNotice: typeof parsed.residentNotice === 'string' ? parsed.residentNotice : DEFAULT_RESIDENT_NOTICE,
-        residentNoticeUpdatedAt: parsed.residentNoticeUpdatedAt || '',
-        monthsData: parsed.monthsData || {},
-        volunteers: Array.isArray(parsed.volunteers) && parsed.volunteers.length > 0 ? parsed.volunteers : DEFAULT_VOLUNTEERS.slice(),
-        lastUpdatedAt: remoteTs || Number(parsed.lastUpdatedAt || Date.now())
+        activeMonth: safeParsed.activeMonth || '2027-01',
+        adminPassword: safeParsed.adminPassword || DEFAULT_ADMIN_PASS,
+        residentNotice: typeof safeParsed.residentNotice === 'string'
+          ? safeParsed.residentNotice
+          : DEFAULT_RESIDENT_NOTICE,
+        residentNoticeUpdatedAt: safeParsed.residentNoticeUpdatedAt || '',
+        monthsData,
+        volunteers: Array.isArray(safeParsed.volunteers) && safeParsed.volunteers.length > 0
+          ? safeParsed.volunteers
+          : DEFAULT_VOLUNTEERS.slice(),
+        lastUpdatedAt: Number(remoteTs || safeParsed.lastUpdatedAt || Date.now())
       };
+
       if (!normalized.monthsData[normalized.activeMonth]) {
-        const keys = Object.keys(normalized.monthsData);
-        if (keys.length > 0) normalized.activeMonth = keys[0];
+        const keys = Object.keys(normalized.monthsData).sort();
+        if (keys.length > 0) {
+          normalized.activeMonth = keys[0];
+        } else {
+          normalized.monthsData['2027-01'] = {
+            year: 2027,
+            month: 1,
+            holidays: [],
+            defaultNeeded: 2,
+            shifts: buildShiftsForMonth(2027, 1, [], 2),
+            records: []
+          };
+          normalized.activeMonth = '2027-01';
+        }
       }
+
       return normalized;
     }
 
@@ -705,19 +762,19 @@ function doPost(e) {
         if (saved) {
           const parsed = JSON.parse(saved);
           appState = normalizeIncomingState(parsed, Number(parsed.lastUpdatedAt || 0));
-          if (appState.monthsData[appState.activeMonth]) return;
+          return;
         }
       } catch (e) {
-        console.warn('讀取本機資料失敗，改用預設資料', e);
+        console.warn('讀取本機儲存資料失敗，改以空白班表初始化', e);
       }
 
       appState = {
         activeMonth: '2027-01',
         adminPassword: DEFAULT_ADMIN_PASS,
         residentNotice: DEFAULT_RESIDENT_NOTICE,
-        residentNoticeUpdatedAt: formatNowTimestamp(),
+        residentNoticeUpdatedAt: '',
         volunteers: DEFAULT_VOLUNTEERS.slice(),
-        lastUpdatedAt: Date.now(),
+        lastUpdatedAt: 0,
         monthsData: {
           '2027-01': {
             year: 2027,
@@ -726,41 +783,41 @@ function doPost(e) {
             defaultNeeded: 2,
             shifts: buildShiftsForMonth(2027, 1, [], 2),
             records: []
-          },
-          '2027-02': {
-            year: 2027,
-            month: 2,
-            holidays: [],
-            defaultNeeded: 2,
-            shifts: buildShiftsForMonth(2027, 2, [], 2),
-            records: []
           }
         }
       };
-      saveState(false);
     }
 
     function saveState(shouldPushCloud = true) {
-      if (!isApplyingRemoteState) appState.lastUpdatedAt = Date.now();
+      if (!isApplyingRemoteState) {
+        appState.lastUpdatedAt = Date.now();
+      }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
       } catch (e) {
         console.error('儲存本機資料失敗', e);
       }
       if (shouldPushCloud && gasWebhookUrl && !isApplyingRemoteState) {
-        pushStateToCloud(false, false);
+        pushStateToCloud(false);
       }
     }
 
     function getCurrentMonthData() {
+      if (!appState || !appState.monthsData) {
+        loadState();
+      }
       if (!appState.monthsData[appState.activeMonth]) {
-        const [y, m] = appState.activeMonth.split('-').map(Number);
-        appState.monthsData[appState.activeMonth] = {
-          year: y || 2027,
-          month: m || 1,
+        const [y, m] = String(appState.activeMonth || '2027-01').split('-').map(Number);
+        const year = y || 2027;
+        const month = m || 1;
+        const key = `${year}-${String(month).padStart(2, '0')}`;
+        appState.activeMonth = key;
+        appState.monthsData[key] = {
+          year,
+          month,
           holidays: [],
           defaultNeeded: 2,
-          shifts: buildShiftsForMonth(y || 2027, m || 1, [], 2),
+          shifts: buildShiftsForMonth(year, month, [], 2),
           records: []
         };
       }
@@ -768,24 +825,24 @@ function doPost(e) {
     }
 
     function getShiftBookedCount(monthData, shiftId) {
-      return monthData.records.filter(r => r.shiftId === shiftId).length;
+      if (!monthData || !Array.isArray(monthData.records)) return 0;
+      return monthData.records.filter(r => r && r.shiftId === shiftId).length;
     }
 
     function isVolunteerBookedShift(monthData, shiftId, volunteerName) {
-      if (!volunteerName) return false;
-      return monthData.records.some(r => r.shiftId === shiftId && r.volunteer === volunteerName);
+      if (!monthData || !Array.isArray(monthData.records) || !volunteerName) return false;
+      return monthData.records.some(r => r && r.shiftId === shiftId && r.volunteer === volunteerName);
     }
 
-    // ==================== 雲端同步與診斷 ====================
-    function fetchCloudDataViaJsonp(url, timeoutMs = 7500) {
+    function fetchCloudDataViaJsonp(url, timeoutMs = 8000) {
       return new Promise((resolve, reject) => {
         const cbName = '__gasShiftCb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
         const script = document.createElement('script');
-        let finished = false;
+        let done = false;
 
         const cleanup = () => {
-          if (finished) return;
-          finished = true;
+          if (done) return;
+          done = true;
           clearTimeout(timer);
           try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
           if (script.parentNode) script.parentNode.removeChild(script);
@@ -793,7 +850,7 @@ function doPost(e) {
 
         const timer = setTimeout(() => {
           cleanup();
-          reject(new Error('雲端回應逾時'));
+          reject(new Error('JSONP 連線逾時'));
         }, timeoutMs);
 
         window[cbName] = (data) => {
@@ -803,13 +860,33 @@ function doPost(e) {
 
         script.onerror = () => {
           cleanup();
-          reject(new Error('雲端腳本載入受阻'));
+          reject(new Error('JSONP 腳本載入受阻'));
         };
 
         const sep = url.includes('?') ? '&' : '?';
         script.src = `${url}${sep}callback=${encodeURIComponent(cbName)}&t=${Date.now()}`;
         script.async = true;
         document.body.appendChild(script);
+      });
+    }
+
+    function initApp() {
+      gasWebhookUrl = resolveInitialGasUrl();
+      loadState();
+      renderAll();
+      if (gasWebhookUrl) {
+        syncFromCloudNow(false);
+        startCloudPolling();
+      }
+      window.addEventListener('focus', () => {
+        if (gasWebhookUrl && document.visibilityState === 'visible') {
+          syncFromCloudNow(false);
+        }
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (gasWebhookUrl && document.visibilityState === 'visible') {
+          syncFromCloudNow(false);
+        }
       });
     }
 
@@ -1035,7 +1112,7 @@ function doPost(e) {
       if (!gasWebhookUrl) return;
       cloudPollTimer = setInterval(() => {
         if (document.visibilityState === 'visible') syncFromCloudNow(false);
-      }, 15000);
+      }, 6000);
     }
 
     function stopCloudPolling() {
