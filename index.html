@@ -235,47 +235,6 @@
       </div>
     </section>
 
-    <!-- ==================== 分頁 4：正式上線與雲端同步指南 ==================== -->
-    <section id="view-guide" class="hidden space-y-5">
-      <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-2xs border border-slate-200/80 space-y-5">
-        <div class="border-b border-slate-100 pb-4">
-          <h2 class="text-lg font-bold text-slate-800">菩薩寺行者值班系統：正式上線與多人同步指南</h2>
-          <p class="text-xs text-slate-500 mt-1">將單一 HTML 檔案變成行者可隨時開啟、資料持續更新的完整操作手冊。</p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div class="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-4 space-y-2">
-            <div class="text-xs font-bold text-teal-800 bg-teal-100 inline-block px-2.5 py-0.5 rounded-full">步驟 1：取得公開網址</div>
-            <h3 class="text-sm font-bold text-slate-800">部署至 GitHub Pages</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              1. 將本檔案另存為 <code class="bg-white px-1 py-0.5 rounded border">index.html</code>。<br />
-              2. 於 GitHub 建立 Public 儲存庫並上傳 <code class="bg-white px-1 py-0.5 rounded border">index.html</code>。<br />
-              3. 至 <strong>Settings &gt; Pages</strong> 選擇 <code class="bg-white px-1 py-0.5 rounded border">main</code> 分支儲存，即可取得 HTTPS 公開網址；日後只要覆蓋上傳新 <code class="bg-white px-1 py-0.5 rounded border">index.html</code> 即可完成網頁改版。
-            </p>
-          </div>
-
-          <div class="rounded-2xl border border-sky-200/80 bg-sky-50/40 p-4 space-y-2">
-            <div class="text-xs font-bold text-sky-800 bg-sky-100 inline-block px-2.5 py-0.5 rounded-full">步驟 2：連接雲端硬碟</div>
-            <h3 class="text-sm font-bold text-slate-800">Google Apps Script + 雲端硬碟</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              1. 在 <strong>管理員後台</strong> 展開「3 分鐘 Google 雲端硬碟設定步驟」複製 GAS 程式碼。<br />
-              2. 到 <code class="bg-white px-1 py-0.5 rounded border">script.google.com</code> 建立專案並部署為網頁應用程式（執行身分：<strong>我</strong>，誰可以存取：<strong>所有人</strong>）。<br />
-              3. 將 <code class="bg-white px-1 py-0.5 rounded border">/exec</code> 網址貼入後台並儲存，系統會自動建立 <code class="bg-white px-1 py-0.5 rounded border">菩薩寺行者值班系統資料.json</code>。
-            </p>
-          </div>
-
-          <div class="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-2">
-            <div class="text-xs font-bold text-amber-800 bg-amber-100 inline-block px-2.5 py-0.5 rounded-full">步驟 3：多人同步與備份</div>
-            <h3 class="text-sm font-bold text-slate-800">衝突合併與 JSON 備援</h3>
-            <p class="text-xs text-slate-600 leading-relaxed">
-              1. 送出登記前會先拉取雲端最新紀錄並比對剩餘名額，同步時也會合併不同裝置的新增紀錄。<br />
-              2. 若內嵌預覽框或協作框封鎖外部連線，系統會保留本機資料並提示「雲端連線受限」，可搭配後台 <strong>匯出／匯入 JSON 備份</strong> 轉移資料。
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- ==================== 分頁 4：管理員後台 ==================== -->
     <section id="view-admin" class="hidden space-y-6">
       <div class="bg-teal-50/80 border border-teal-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -577,6 +536,58 @@ function doPost(e) {
             </thead>
             <tbody id="admin-records-body" class="divide-y divide-slate-100 text-sm"></tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- 管理後台內建：系統與資料更新操作說明 -->
+      <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-2xs border border-slate-200/80 space-y-5">
+        <div class="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">系統與資料更新操作說明（管理執事參考）</h2>
+            <p class="text-xs text-slate-500 mt-0.5">涵蓋網頁版本更新、GAS 雲端程式更新、日常班表／名單更新，以及 JSON 備份還原跨裝置同步。</p>
+          </div>
+          <span class="text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-1 rounded-full self-start sm:self-auto">更新 SOP</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-4 space-y-2">
+            <div class="text-xs font-bold text-teal-800 bg-teal-100 inline-block px-2.5 py-0.5 rounded-full">情境 1：更新網頁介面或系統功能</div>
+            <h3 class="text-sm font-bold text-slate-800">覆蓋更新網頁檔（不影響既有資料）</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              1. 將最新網頁檔案另存為 <code class="bg-white px-1 py-0.5 rounded border">index.html</code>。<br />
+              2. 前往網頁託管空間（如 GitHub Pages / Netlify / Cloudflare Pages）上傳並覆蓋舊的 <code class="bg-white px-1 py-0.5 rounded border">index.html</code>。<br />
+              3. 等待重新發布完成後，請行者重新整理頁面（手機可下拉重新整理），既有的雲端硬碟 JSON 與本機資料會自動保留。
+            </p>
+          </div>
+
+          <div class="rounded-2xl border border-sky-200/80 bg-sky-50/40 p-4 space-y-2">
+            <div class="text-xs font-bold text-sky-800 bg-sky-100 inline-block px-2.5 py-0.5 rounded-full">情境 2：更新 Google Apps Script 雲端程式</div>
+            <h3 class="text-sm font-bold text-slate-800">儲存程式碼並建立「新部署版本」</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              1. 點擊上方「查看 GAS 程式碼與 JSON 備份還原」複製最新 GAS 程式碼。<br />
+              2. 到 <code class="bg-white px-1 py-0.5 rounded border">script.google.com</code> 貼上並按 <strong>儲存</strong>。<br />
+              3. 點擊 <strong>部署 &gt; 管理部署作業</strong>（或新增部署作業），將版本選為 <strong>新版本</strong>（執行身分：<strong>我</strong>、誰可以存取：<strong>所有人</strong>），即可套用更新，原有的雲端硬碟 JSON 資料檔不會被刪除。
+            </p>
+          </div>
+
+          <div class="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-2">
+            <div class="text-xs font-bold text-amber-800 bg-amber-100 inline-block px-2.5 py-0.5 rounded-full">情境 3：日常班表、行者名單與公告更新</div>
+            <h3 class="text-sm font-bold text-slate-800">後台即時修改並自動同步</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              1. <strong>新月份排班</strong>：使用上方「班次產生器」設定年份、月份、國定假日與每班需求人數並產生班表。<br />
+              2. <strong>行者名單異動</strong>：在「自訂編輯行者名單」單筆新增／移除或批次貼上更新。<br />
+              3. <strong>常住公告</strong>：修改「常住公告設定」並按「儲存並發布公告」，前台與多台裝置會自動同步更新。
+            </p>
+          </div>
+
+          <div class="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-2">
+            <div class="text-xs font-bold text-indigo-800 bg-indigo-100 inline-block px-2.5 py-0.5 rounded-full">情境 4：跨裝置／離線或受限環境資料更新</div>
+            <h3 class="text-sm font-bold text-slate-800">JSON 備份匯出與匯入還原</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              1. 在資料較完整的裝置登入後台，點選 <strong>匯出系統 JSON 備份</strong> 下載 <code class="bg-white px-1 py-0.5 rounded border">.json</code> 檔。<br />
+              2. 將該 JSON 檔傳至另一台裝置或預覽／離線環境，登入後台點選 <strong>匯入 JSON 還原</strong> 即可完整更新最新班表、登記與簽到退紀錄。
+            </p>
+          </div>
         </div>
       </div>
 
@@ -1248,7 +1259,7 @@ function doPost(e) {
 
     function showCloudBlockedReason() {
       if (!gasWebhookUrl) {
-        showToast('目前為本機模式；如需多人雲端同步，可至「管理執事登入」設定 Google Apps Script 網址。', 'success');
+        showToast('目前為本機模式；如需多人雲端同步，可至「後台管理登入」設定 Google Apps Script 網址。', 'success');
         return;
       }
       if (cloudBlockedReason) {
@@ -1528,7 +1539,7 @@ function doPost(e) {
         labelEl.textContent = '管理員後台';
         iconEl.className = 'w-3.5 h-3.5 text-emerald-600';
       } else {
-        labelEl.textContent = '管理執事登入';
+        labelEl.textContent = '後台管理登入';
         iconEl.className = 'w-3.5 h-3.5 text-slate-400';
       }
     }
