@@ -314,7 +314,7 @@
           <span id="volunteer-count-badge" class="text-xs font-bold bg-teal-50 text-teal-700 px-3 py-1 rounded-full">共 0 位行者</span>
         </div>
         <div class="flex flex-col sm:flex-row gap-2">
-          <input id="new-volunteer-input" type="text" placeholder="輸入行者姓名或法號" onkeydown="if(event.key==='Enter'){event.preventDefault();addSingleVolunteer();}" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          <input id="new-volunteer-input" type="text" placeholder="輸入行者姓名" onkeydown="if(event.key==='Enter'){event.preventDefault();addSingleVolunteer();}" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
           <button type="button" onclick="addSingleVolunteer()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm transition">+ 新增行者</button>
         </div>
         <div id="admin-volunteer-chips" class="flex flex-wrap gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 min-h-[52px]"></div>
@@ -327,12 +327,18 @@
 
       <!-- 行者出勤時數統計報表 -->
       <div class="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
-        <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 id="stats-title" class="text-base font-bold text-slate-800">行者出勤時數統計報表</h2>
-            <p class="text-xs text-slate-500 mt-0.5">彙整排班數、已出席班數、請假／缺席數與核定時數，支援一鍵下載 Excel（.xls）。</p>
+            <p class="text-xs text-slate-500 mt-0.5">支援當日、當月、當年度統計，彙整排班數、已出席班數、請假／缺席數與核定時數，並可一鍵下載 Excel（.xls）。</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex bg-slate-100 p-1 rounded-xl">
+              <button type="button" id="stats-scope-day" onclick="setStatsReportScope('day')" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-600">當日</button>
+              <button type="button" id="stats-scope-month" onclick="setStatsReportScope('month')" class="px-3 py-1 rounded-lg text-xs font-bold bg-white text-teal-700 shadow-2xs">當月</button>
+              <button type="button" id="stats-scope-year" onclick="setStatsReportScope('year')" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-600">當年度</button>
+            </div>
+            <input id="stats-report-date" type="date" onchange="renderAdminView()" class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold" />
             <button type="button" onclick="exportStatsExcel()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">下載 Excel 報表（.xls）</button>
             <button type="button" onclick="exportStatsCSV()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs transition">匯出 CSV</button>
           </div>
@@ -614,6 +620,7 @@
     let overviewViewMode = 'calendar';
     let registerLayoutMode = window.innerWidth < 640 ? 'list' : 'calendar';
     let onlyOpenShiftsFilter = false;
+    let statsReportScope = 'month';
     let visitorReportScope = 'month';
     let pendingModalAction = null;
     let pendingCheckOutRecordId = null;
@@ -632,6 +639,8 @@
       loadState();
       const dateInput = document.getElementById('visitor-report-date');
       if (dateInput && !dateInput.value) dateInput.value = formatTodayDateKey();
+      const statsDateInput = document.getElementById('stats-report-date');
+      if (statsDateInput && !statsDateInput.value) statsDateInput.value = formatTodayDateKey();
       renderAll();
 
       if (gasWebhookUrl) {
@@ -900,7 +909,7 @@
       if (!isWeekendOrHoliday && sameShiftRecs.length >= 2 && someoneAlreadyReported) {
         fields.classList.add('hidden'); skipNote.classList.remove('hidden'); skipNote.textContent = '平日同時段已有同班行者填報參訪與寫經人次，本次簽退免重複輸入。';
       } else if (isWeekendOrHoliday && shift.slotType === 'AM') {
-        fields.classList.add('hidden'); skipNote.classList.remove('hidden'); skipNote.textContent = '假日僅由下午（13-18）時段值班的行者於簽退時輸入人次，上午班可直接簽退。';
+        fields.classList.add('hidden'); skipNote.classList.remove('hidden'); skipNote.textContent = '假日僅由下午（13-18）時段值班的行者於簽退時輸入人次，上午班請將統計人數交接給下午班的行者後再行簽退。';
       } else {
         fields.classList.remove('hidden'); skipNote.classList.add('hidden');
         document.getElementById('checkout-hall-visitors').value = rec.hallVisitors ?? 0;
@@ -1112,22 +1121,85 @@
       if (!isAdminAuthenticated) return;
       const md = getCurrentMonthData();
       document.getElementById('gas-webhook-url').value = gasWebhookUrl;
-      document.getElementById('stats-title').textContent = `行者出勤時數統計報表（${md.year} 年 ${md.month} 月）`;
+      syncStatsScopeButtons();
+      const statsDate = document.getElementById('stats-report-date').value || `${md.year}-${String(md.month).padStart(2, '0')}-01`;
+      const statsScopeLabel = statsReportScope === 'day' ? `當日（${statsDate}）` : statsReportScope === 'year' ? `當年度（${statsDate.slice(0, 4)} 年）` : `當月（${statsDate.slice(0, 7)}）`;
+      document.getElementById('stats-title').textContent = `行者出勤時數統計報表・${statsScopeLabel}`;
       document.getElementById('record-count-badge').textContent = `共 ${md.records.length} 筆`;
       document.getElementById('volunteer-count-badge').textContent = `共 ${appState.volunteers.length} 位行者`;
       document.getElementById('admin-volunteer-chips').innerHTML = appState.volunteers.map(v => `<span class="inline-flex items-center gap-1.5 bg-white border border-teal-200 px-3 py-1 rounded-full text-xs font-bold">${escapeHtml(v)}<button type="button" onclick="removeSingleVolunteer('${escapeJsAttr(v)}')" class="text-slate-400 hover:text-rose-600">×</button></span>`).join('');
       const ta = document.getElementById('batch-volunteers-textarea'); if (ta && document.activeElement !== ta) ta.value = appState.volunteers.join('\n');
-      const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s])), names = Array.from(new Set([...appState.volunteers, ...md.records.map(r => r.volunteer).filter(Boolean)]));
-      document.getElementById('admin-stats-body').innerHTML = names.map((name, i) => {
-        const recs = md.records.filter(r => r.volunteer === name);
-        let present = 0, leaveOrAbsent = 0, hours = 0;
-        const details = recs.map(r => { const s = shiftMap[r.shiftId], st = r.attendance || 'PENDING', h = typeof r.approvedHours === 'number' ? r.approvedHours : (s ? s.hours : 0); if (st === 'PRESENT') present++; else if (st === 'LEAVE' || st === 'ABSENT') leaveOrAbsent++; hours += h; return `${s ? s.label : r.shiftId}(${h}h)`; });
-        return `<tr><td class="py-2.5 px-4 text-xs text-slate-400">${i+1}</td><td class="py-2.5 px-4 font-bold">${escapeHtml(name)}</td><td class="py-2.5 px-4 text-center">${recs.length}</td><td class="py-2.5 px-4 text-center text-emerald-700 font-semibold">${present}</td><td class="py-2.5 px-4 text-center text-amber-700 font-semibold">${leaveOrAbsent}</td><td class="py-2.5 px-4 text-center font-bold text-teal-700">${hours}</td><td class="py-2.5 px-4 text-xs text-slate-600">${details.join('、')||'-'}</td></tr>`;
-      }).join('');
+
+      const scopedStats = getFilteredStatsSummary();
+      document.getElementById('admin-stats-body').innerHTML = scopedStats.rows.map((row, i) => `<tr><td class="py-2.5 px-4 text-xs text-slate-400">${i+1}</td><td class="py-2.5 px-4 font-bold">${escapeHtml(row.name)}</td><td class="py-2.5 px-4 text-center">${row.totalShifts}</td><td class="py-2.5 px-4 text-center text-emerald-700 font-semibold">${row.present}</td><td class="py-2.5 px-4 text-center text-amber-700 font-semibold">${row.leaveOrAbsent}</td><td class="py-2.5 px-4 text-center font-bold text-teal-700">${row.hours}</td><td class="py-2.5 px-4 text-xs text-slate-600">${row.details.join('、')||'-'}</td></tr>`).join('');
+
+      const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const filter = document.getElementById('attendance-filter').value, attRows = md.records.filter(r => filter === 'ALL' || (r.attendance || 'PENDING') === filter);
       document.getElementById('admin-attendance-body').innerHTML = attRows.map(r => { const s = shiftMap[r.shiftId], h = typeof r.approvedHours === 'number' ? r.approvedHours : (s ? s.hours : 0); return `<tr><td class="py-2.5 px-4 font-bold">${escapeHtml(r.volunteer)}</td><td class="py-2.5 px-4 text-xs">${s ? s.label : r.shiftId}</td><td class="py-2.5 px-4 text-center text-xs">${r.checkInTime||'--'} / ${r.checkOutTime||'--'}</td><td class="py-2.5 px-4 text-center"><div class="inline-flex gap-1"><button type="button" onclick="setRecordAttendance('${r.id}','PRESENT')" class="px-2 py-1 rounded text-xs font-bold ${r.attendance==='PRESENT'?'bg-emerald-600 text-white':'bg-slate-100'}">出席</button><button type="button" onclick="setRecordAttendance('${r.id}','LEAVE')" class="px-2 py-1 rounded text-xs font-bold ${r.attendance==='LEAVE'?'bg-amber-500 text-white':'bg-slate-100'}">請假</button><button type="button" onclick="setRecordAttendance('${r.id}','ABSENT')" class="px-2 py-1 rounded text-xs font-bold ${r.attendance==='ABSENT'?'bg-rose-600 text-white':'bg-slate-100'}">缺席</button></div></td><td class="py-2.5 px-4 text-center"><input type="number" step="0.5" min="0" value="${h}" onchange="updateApprovedHours('${r.id}',this.value)" class="w-16 px-2 py-1 rounded border text-center text-xs font-bold" /></td><td class="py-2.5 px-4"><input type="text" value="${escapeHtml(r.note||'')}" onchange="updateAttendanceNote('${r.id}',this.value)" class="w-full px-2 py-1 rounded border text-xs" /></td></tr>`; }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">無紀錄</td></tr>`;
       document.getElementById('admin-records-body').innerHTML = md.records.slice().reverse().map(r => { const s = shiftMap[r.shiftId]; return `<tr><td class="py-2.5 px-4 text-xs text-slate-500">${escapeHtml(r.timestamp)}</td><td class="py-2.5 px-4 font-bold">${escapeHtml(r.volunteer)}</td><td class="py-2.5 px-4 text-xs">${s?s.label:r.shiftId}</td><td class="py-2.5 px-4 text-center">${s?s.hours+'h':'-'}</td><td class="py-2.5 px-4 text-center"><button type="button" onclick="deleteRecord('${r.id}')" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 text-xs font-bold">刪除</button></td></tr>`; }).join('') || `<tr><td colspan="5" class="py-6 text-center text-slate-400">無紀錄</td></tr>`;
       renderVisitorReport();
+    }
+
+    function setStatsReportScope(scope) {
+      statsReportScope = scope;
+      syncStatsScopeButtons();
+      renderAdminView();
+    }
+
+    function syncStatsScopeButtons() {
+      ['day', 'month', 'year'].forEach(k => {
+        const btn = document.getElementById(`stats-scope-${k}`);
+        if (!btn) return;
+        btn.className = k === statsReportScope
+          ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-teal-700 shadow-2xs'
+          : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600';
+      });
+    }
+
+    function getFilteredStatsSummary() {
+      const md = getCurrentMonthData();
+      const targetDate = document.getElementById('stats-report-date')?.value || `${md.year}-${String(md.month).padStart(2, '0')}-01`;
+      const [y, m] = targetDate.split('-');
+      const scopedRecords = [];
+
+      Object.values(appState.monthsData || {}).forEach(monthObj => {
+        const sMap = Object.fromEntries((monthObj.shifts || []).map(s => [s.id, s]));
+        (monthObj.records || []).forEach(r => {
+          const s = sMap[r.shiftId];
+          const dateKey = s ? s.dateKey : '';
+          if (statsReportScope === 'day' && dateKey !== targetDate) return;
+          if (statsReportScope === 'month' && !dateKey.startsWith(`${y}-${m}`)) return;
+          if (statsReportScope === 'year' && !dateKey.startsWith(`${y}-`)) return;
+          scopedRecords.push({ rec: r, shift: s });
+        });
+      });
+
+      const names = Array.from(new Set([
+        ...appState.volunteers,
+        ...scopedRecords.map(x => x.rec.volunteer).filter(Boolean)
+      ]));
+
+      let sumShifts = 0, sumPresent = 0, sumLeaveOrAbsent = 0, sumHours = 0;
+      const rows = names.map(name => {
+        const mine = scopedRecords.filter(x => x.rec.volunteer === name);
+        let present = 0, leaveOrAbsent = 0, hours = 0;
+        const details = mine.map(({ rec, shift }) => {
+          const st = rec.attendance || 'PENDING';
+          const h = typeof rec.approvedHours === 'number' ? rec.approvedHours : (shift ? shift.hours : 0);
+          if (st === 'PRESENT') present++;
+          else if (st === 'LEAVE' || st === 'ABSENT') leaveOrAbsent++;
+          hours += h;
+          return `${shift ? shift.label : rec.shiftId}(${h}h)`;
+        });
+        sumShifts += mine.length;
+        sumPresent += present;
+        sumLeaveOrAbsent += leaveOrAbsent;
+        sumHours += hours;
+        return { name, totalShifts: mine.length, present, leaveOrAbsent, hours, details };
+      });
+
+      const scopeFileTag = statsReportScope === 'day' ? `當日_${targetDate}` : statsReportScope === 'year' ? `當年度_${y}年` : `當月_${y}年${m}月`;
+      return { rows, sumShifts, sumPresent, sumLeaveOrAbsent, sumHours, scopeFileTag };
     }
 
     function setVisitorReportScope(scope) { visitorReportScope = scope; ['day', 'month', 'year'].forEach(k => { document.getElementById(`visitor-scope-${k}`).className = k === scope ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-2xs' : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600'; }); renderVisitorReport(); }
@@ -1156,11 +1228,31 @@
     }
 
     function exportStatsExcel() {
-      const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s])), names = Array.from(new Set([...appState.volunteers, ...md.records.map(r => r.volunteer).filter(Boolean)]));
-      let sumShifts = 0, sumPresent = 0, sumHours = 0;
-      const rows = names.map((name, i) => { const recs = md.records.filter(r => r.volunteer === name), present = recs.filter(r => r.attendance === 'PRESENT').length, leaveOrAbsent = recs.filter(r => r.attendance === 'LEAVE' || r.attendance === 'ABSENT').length, hours = recs.reduce((acc, r) => acc + (typeof r.approvedHours === 'number' ? r.approvedHours : (shiftMap[r.shiftId]?.hours || 0)), 0); sumShifts += recs.length; sumPresent += present; sumHours += hours; return [i + 1, name, recs.length, present, leaveOrAbsent, hours]; });
-      downloadExcelTable(`行者出勤時數統計_${md.year}年${md.month}月.xls`, ['編號', '行者姓名', '已排班數', '已出席', '請假/缺席', '核定時數'], rows, ['', '合計', sumShifts, sumPresent, '', sumHours]);
-      showToast('已下載出勤時數 Excel 報表！', 'success');
+      const summary = getFilteredStatsSummary();
+      const rows = summary.rows.map((r, i) => [i + 1, r.name, r.totalShifts, r.present, r.leaveOrAbsent, r.hours, r.details.join('、')]);
+      downloadExcelTable(
+        `行者出勤時數統計_${summary.scopeFileTag}.xls`,
+        ['編號', '行者姓名', '已排班數', '已出席', '請假/缺席', '核定時數', '班次明細'],
+        rows,
+        ['', '合計', summary.sumShifts, summary.sumPresent, summary.sumLeaveOrAbsent, summary.sumHours, '']
+      );
+      showToast(`已下載${summary.scopeFileTag}出勤時數 Excel 報表！`, 'success');
+    }
+
+    function exportVisitorReportExcel() {
+      const rows = getFilteredVisitorRows(), hallSum = rows.reduce((s, x) => s + x.hall, 0), copySum = rows.reduce((s, x) => s + x.copy, 0), scopeLabel = visitorReportScope === 'day' ? '當日' : visitorReportScope === 'month' ? '當月' : '當年';
+      downloadExcelTable(`參訪與寫經人次統計_${scopeLabel}_${document.getElementById('visitor-report-date').value || formatTodayDateKey()}.xls`, ['日期', '班次', '大殿參訪人次', '寫經堂寫經人次', '填報行者'], rows.map(r => [r.dateKey, r.label, r.hall, r.copy, r.volunteer]), ['合計', '', hallSum, copySum, '']);
+      showToast('已下載人次統計 Excel 報表！', 'success');
+    }
+
+    function exportStatsCSV() {
+      const summary = getFilteredStatsSummary();
+      let csv = '\uFEFF編號,行者姓名,已排班數,已出席,請假/缺席,核定時數,班次明細\n';
+      summary.rows.forEach((r, i) => {
+        csv += `${i+1},"${r.name.replace(/"/g,'""')}",${r.totalShifts},${r.present},${r.leaveOrAbsent},${r.hours},"${r.details.join('、').replace(/"/g,'""')}"\n`;
+      });
+      csv += `,"合計",${summary.sumShifts},${summary.sumPresent},${summary.sumLeaveOrAbsent},${summary.sumHours},\n`;
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `行者時數統計_${summary.scopeFileTag}.csv`; a.click();
     }
 
     function exportVisitorReportExcel() {
