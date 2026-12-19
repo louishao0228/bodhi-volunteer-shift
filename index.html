@@ -165,7 +165,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
             <h2 class="text-base font-bold text-slate-800">行者值班出勤登記（簽到 / 簽退）</h2>
-            <p class="text-xs text-slate-500 mt-0.5">簽退時依規則填報大殿參訪人次與寫經堂寫經人次（平日同班次僅需一人；假日僅由下午時段行者填報）。</p>
+            <p class="text-xs text-slate-500 mt-0.5">僅限當日值班日期可執行簽到或簽退（非值班日不可操作）；簽退時依規則填報大殿參訪與寫經堂寫經人次。</p>
           </div>
           <span id="checkin-month-badge" class="text-xs font-bold bg-teal-50 text-teal-700 px-3 py-1 rounded-full self-start sm:self-auto"></span>
         </div>
@@ -611,7 +611,14 @@
       '曾立忠（觀昱）', '蔡玉盤（觀宜）', '蕭華生', '林美珠', '陳建宏',
       '吳淑芬', '許志明', '王雅婷', '李明德', '周佳蓉', '鄭文傑', '劉素琴', '洪瑞華'
     ];
-    const DEFAULT_RESIDENT_NOTICE = '歡迎知客行者發心護持大殿。請於班次前 10 分鐘至大殿就位，簽退時請依規則填報參訪與寫經人次。';
+    const DEFAULT_RESIDENT_NOTICE = `※值班規約※
+一、值班時間(建議提早10分鐘抵達)
+　　平日週三～五：13:00～18:00
+　　週六～日及國定假日：09:00～18:00
+二、值班服裝：深藍色行者布衣
+三、值班時不玩手機、不散心雜話、不窺探個人隱私
+四、法務室、執事辦公室及非開放空間請勿擅自進入
+五、若值班當日臨時有要事須請假，請提前於LINE群組說明，以利常住安排行者或執事接替值班`;
 
     let appState = null;
     let selectedShiftIds = new Set();
@@ -677,7 +684,7 @@
       const activeMonth = parsed && parsed.activeMonth && monthsData[parsed.activeMonth] ? parsed.activeMonth : (Object.keys(monthsData).sort()[0] || '2027-01');
       if (!monthsData[activeMonth]) {
         const [y, m] = activeMonth.split('-').map(Number);
-        monthsData[activeMonth] = { year: y || 2027, month: m || 1, holidays: [], defaultNeeded: 2, shifts: buildShiftsForMonth(y || 2027, m || 1, [], 2), records: [] };
+        monthsData[activeMonth] = { year: y || 2027, month: m || 1, holidays: [], defaultNeeded: 2, shifts: buildShiftsForMonth(y || 2027, m || 1, [], 2), records: [], resetAt: 0 };
       }
       return {
         activeMonth,
@@ -702,7 +709,7 @@
       appState = {
         activeMonth: '2027-01', adminPassword: DEFAULT_ADMIN_PASS, residentNotice: DEFAULT_RESIDENT_NOTICE,
         residentNoticeUpdatedAt: formatNowTimestamp(), volunteers: DEFAULT_VOLUNTEERS.slice(), lastUpdatedAt: Date.now(),
-        monthsData: { '2027-01': { year: 2027, month: 1, holidays: [], defaultNeeded: 2, shifts: buildShiftsForMonth(2027, 1, [], 2), records: [] } }
+        monthsData: { '2027-01': { year: 2027, month: 1, holidays: [], defaultNeeded: 2, shifts: buildShiftsForMonth(2027, 1, [], 2), records: [], resetAt: 0 } }
       };
       saveState(false);
     }
@@ -716,7 +723,7 @@
     function getCurrentMonthData() {
       if (!appState.monthsData[appState.activeMonth]) {
         const [y, m] = appState.activeMonth.split('-').map(Number);
-        appState.monthsData[appState.activeMonth] = { year: y || 2027, month: m || 1, holidays: [], defaultNeeded: 2, shifts: buildShiftsForMonth(y || 2027, m || 1, [], 2), records: [] };
+        appState.monthsData[appState.activeMonth] = { year: y || 2027, month: m || 1, holidays: [], defaultNeeded: 2, shifts: buildShiftsForMonth(y || 2027, m || 1, [], 2), records: [], resetAt: 0 };
       }
       return appState.monthsData[appState.activeMonth];
     }
@@ -771,11 +778,21 @@
           const noticeChanged = typeof data.state.residentNotice === 'string' && data.state.residentNotice !== appState.residentNotice;
           if (remoteTs > localTs || noticeChanged) {
             isApplyingRemoteState = true;
-            const prevRecs = {};
-            Object.keys(appState.monthsData || {}).forEach(k => { prevRecs[k] = (appState.monthsData[k] && appState.monthsData[k].records) || []; });
+            const prevMonths = {};
+            Object.keys(appState.monthsData || {}).forEach(k => {
+              prevMonths[k] = {
+                records: (appState.monthsData[k] && appState.monthsData[k].records) || [],
+                resetAt: Number((appState.monthsData[k] && appState.monthsData[k].resetAt) || 0)
+              };
+            });
             appState = normalizeIncomingState(data.state, Math.max(remoteTs, localTs));
             Object.keys(appState.monthsData || {}).forEach(k => {
-              if (prevRecs[k] && prevRecs[k].length) appState.monthsData[k].records = mergeMonthRecordsSafely(appState.monthsData[k].records, prevRecs[k]);
+              const prev = prevMonths[k];
+              if (!prev || !prev.records.length) return;
+              const remoteResetAt = Number((appState.monthsData[k] && appState.monthsData[k].resetAt) || 0);
+              // 若雲端該月班表已在較新時間點重設，就不再把本機舊紀錄合併回去
+              if (remoteResetAt > prev.resetAt) return;
+              appState.monthsData[k].records = mergeMonthRecordsSafely(appState.monthsData[k].records, prev.records);
             });
             selectedShiftIds.clear();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
@@ -807,8 +824,13 @@
           const json = await res.json().catch(() => null);
           if (json && json.conflict && json.state) {
             isApplyingRemoteState = true;
-            const prevRecs = {};
-            Object.keys(appState.monthsData || {}).forEach(k => { prevRecs[k] = (appState.monthsData[k] && appState.monthsData[k].records) || []; });
+            const prevMonths = {};
+            Object.keys(appState.monthsData || {}).forEach(k => {
+              prevMonths[k] = {
+                records: (appState.monthsData[k] && appState.monthsData[k].records) || [],
+                resetAt: Number((appState.monthsData[k] && appState.monthsData[k].resetAt) || 0)
+              };
+            });
             const keptNotice = appState.residentNotice;
             const keptNoticeAt = appState.residentNoticeUpdatedAt;
             appState = normalizeIncomingState(json.state, Number(json.updatedAt || Date.now()));
@@ -817,7 +839,11 @@
               appState.residentNoticeUpdatedAt = keptNoticeAt;
             }
             Object.keys(appState.monthsData || {}).forEach(k => {
-              if (prevRecs[k]) appState.monthsData[k].records = mergeMonthRecordsSafely(appState.monthsData[k].records, prevRecs[k]);
+              const prev = prevMonths[k];
+              if (!prev) return;
+              const remoteResetAt = Number((appState.monthsData[k] && appState.monthsData[k].resetAt) || 0);
+              if (remoteResetAt > prev.resetAt) return;
+              appState.monthsData[k].records = mergeMonthRecordsSafely(appState.monthsData[k].records, prev.records);
             });
             appState.lastUpdatedAt = Date.now();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
@@ -906,11 +932,37 @@
       } finally { updateFloatingBar(); }
     }
 
-    function performCheckIn(recordId) { const r = getCurrentMonthData().records.find(x => x.id === recordId); if (!r) return; r.checkInTime = formatNowTimeOnly(); r.attendance = 'PRESENT'; saveState(); renderAll(); showToast(`${r.volunteer} 已簽到（${r.checkInTime}）`, 'success'); }
+    function isShiftToday(shift) {
+      return Boolean(shift && shift.dateKey === formatTodayDateKey());
+    }
+
+    function performCheckIn(recordId) {
+      const md = getCurrentMonthData();
+      const r = md.records.find(x => x.id === recordId);
+      if (!r) return;
+      const s = md.shifts.find(x => x.id === r.shiftId);
+      if (!isShiftToday(s)) {
+        showToast(`非當日值班時段（班次日期 ${s ? s.dateKey : ''}），無法執行簽到。`, 'error');
+        return;
+      }
+      r.checkInTime = formatNowTimeOnly();
+      r.attendance = 'PRESENT';
+      saveState();
+      renderAll();
+      showToast(`${r.volunteer} 已簽到（${r.checkInTime}）`, 'success');
+    }
 
     function openCheckoutStatsModal(recordId) {
       const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId), shift = md.shifts.find(s => s.id === rec.shiftId);
       if (!rec || !shift) return;
+      if (!isShiftToday(shift)) {
+        showToast(`非當日值班時段（班次日期 ${shift.dateKey}），無法執行簽退。`, 'error');
+        return;
+      }
+      if (!rec.checkInTime) {
+        showToast('請先完成簽到再執行簽退。', 'error');
+        return;
+      }
       pendingCheckOutRecordId = recordId;
       const isWeekendOrHoliday = shift.slotType === 'AM' || shift.slotType === 'PM';
       const sameShiftRecs = md.records.filter(r => r.shiftId === rec.shiftId);
@@ -935,6 +987,11 @@
       if (!pendingCheckOutRecordId) return;
       const md = getCurrentMonthData(), rec = md.records.find(r => r.id === pendingCheckOutRecordId), shift = md.shifts.find(s => s.id === rec.shiftId);
       if (!rec || !shift) return;
+      if (!isShiftToday(shift)) {
+        closeCheckoutStatsModal();
+        showToast(`非當日值班時段（班次日期 ${shift.dateKey}），無法執行簽退。`, 'error');
+        return;
+      }
       rec.checkOutTime = formatNowTimeOnly(); rec.attendance = 'PRESENT'; rec.approvedHours = shift.hours;
       if (!document.getElementById('checkout-visitor-fields').classList.contains('hidden')) {
         rec.hallVisitors = Math.max(0, parseInt(document.getElementById('checkout-hall-visitors').value, 10) || 0);
@@ -1096,15 +1153,23 @@
 
     function renderCheckinView() {
       const md = getCurrentMonthData(), name = document.getElementById('checkin-volunteer-select').value;
-      document.getElementById('checkin-month-badge').textContent = `${md.year} 年 ${md.month} 月`;
+      const todayKey = formatTodayDateKey();
+      document.getElementById('checkin-month-badge').textContent = `${md.year} 年 ${md.month} 月（今日 ${todayKey}）`;
       const box = document.getElementById('checkin-shifts-container');
       if (!name) { box.innerHTML = `<div class="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-400">請先選擇您的姓名。</div>`; return; }
       const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s])), rows = md.records.filter(r => r.volunteer === name && shiftMap[r.shiftId]);
       if (!rows.length) { box.innerHTML = `<div class="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-400">本月尚無已排班次。</div>`; return; }
       box.innerHTML = rows.map(rec => {
-        const s = shiftMap[rec.shiftId], inDone = Boolean(rec.checkInTime), outDone = Boolean(rec.checkOutTime);
+        const s = shiftMap[rec.shiftId];
+        const isToday = isShiftToday(s);
+        const inDone = Boolean(rec.checkInTime), outDone = Boolean(rec.checkOutTime);
         const visitorInfo = rec.visitorReported ? `<span class="text-xs text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md">參訪 ${rec.hallVisitors ?? 0}／寫經 ${rec.copyVisitors ?? 0}</span>` : '';
-        return `<div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div class="space-y-1"><div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-bold text-slate-800">${s.label}</span><span class="text-xs font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">${s.hours}h</span>${visitorInfo}</div><div class="text-xs text-slate-500">簽到：<strong>${rec.checkInTime || '未簽到'}</strong>｜簽退：<strong>${rec.checkOutTime || '未簽退'}</strong></div></div><div class="grid grid-cols-2 sm:flex items-center gap-2"><button type="button" onclick="performCheckIn('${rec.id}')" ${inDone?'disabled':''} class="px-3.5 py-2 rounded-xl text-xs font-bold touch-btn ${inDone?'bg-emerald-100 text-emerald-700':'bg-teal-600 text-white'}">${inDone?'已簽到':'簽到'}</button><button type="button" onclick="openCheckoutStatsModal('${rec.id}')" ${(!inDone||outDone)?'disabled':''} class="px-3.5 py-2 rounded-xl text-xs font-bold touch-btn ${outDone?'bg-slate-200 text-slate-600':!inDone?'bg-slate-100 text-slate-400':'bg-amber-500 text-white'}">${outDone?'已簽退':'簽退'}</button></div></div>`;
+        const dateTag = isToday
+          ? `<span class="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">今日值班</span>`
+          : `<span class="text-[11px] font-semibold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-md">非當日（${s.dateKey}）</span>`;
+        const canCheckIn = isToday && !inDone;
+        const canCheckOut = isToday && inDone && !outDone;
+        return `<div class="rounded-xl border ${isToday ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-200 bg-slate-50/60'} p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div class="space-y-1"><div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-bold text-slate-800">${s.label}</span><span class="text-xs font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">${s.hours}h</span>${dateTag}${visitorInfo}</div><div class="text-xs text-slate-500">簽到：<strong>${rec.checkInTime || '未簽到'}</strong>｜簽退：<strong>${rec.checkOutTime || '未簽退'}</strong></div></div><div class="grid grid-cols-2 sm:flex items-center gap-2"><button type="button" onclick="performCheckIn('${rec.id}')" ${!canCheckIn?'disabled':''} title="${!isToday ? '僅限當日值班日期可簽到' : ''}" class="px-3.5 py-2 rounded-xl text-xs font-bold touch-btn ${inDone?'bg-emerald-100 text-emerald-700 cursor-not-allowed':!isToday?'bg-slate-200 text-slate-400 cursor-not-allowed':'bg-teal-600 hover:bg-teal-700 text-white'}">${inDone?'已簽到':'簽到'}</button><button type="button" onclick="openCheckoutStatsModal('${rec.id}')" ${!canCheckOut?'disabled':''} title="${!isToday ? '僅限當日值班日期可簽退' : ''}" class="px-3.5 py-2 rounded-xl text-xs font-bold touch-btn ${outDone?'bg-slate-200 text-slate-600 cursor-not-allowed':!canCheckOut?'bg-slate-100 text-slate-400 cursor-not-allowed':'bg-amber-500 hover:bg-amber-600 text-white'}">${outDone?'已簽退':'簽退'}</button></div></div>`;
       }).join('');
     }
 
@@ -1307,7 +1372,26 @@
     function removeSingleVolunteer(v) { appState.volunteers = appState.volunteers.filter(x => x !== v); saveState(); renderAll(); showToast(`已移除 ${v}`, 'success'); }
     function saveBatchVolunteers() { const list = Array.from(new Set(document.getElementById('batch-volunteers-textarea').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))); if (!list.length) return; appState.volunteers = list; saveState(); renderAll(); showToast('已更新行者名單', 'success'); }
     function resetDefaultVolunteers() { appState.volunteers = DEFAULT_VOLUNTEERS.slice(); saveState(); renderAll(); showToast('已還原預設名單', 'success'); }
-    function requestGenerateMonth() { const y = parseInt(document.getElementById('gen-year').value, 10) || 2027, m = parseInt(document.getElementById('gen-month').value, 10) || 1, needed = parseInt(document.getElementById('gen-needed').value, 10) || 2, maxD = new Date(y, m, 0).getDate(), holidays = document.getElementById('gen-holidays').value.split(/[,，\s]+/).map(n=>parseInt(n,10)).filter(d=>d>=1&&d<=maxD), key = `${y}-${String(m).padStart(2,'0')}`; appState.monthsData[key] = { year: y, month: m, holidays, defaultNeeded: needed, shifts: buildShiftsForMonth(y, m, holidays, needed), records: [] }; appState.activeMonth = key; selectedShiftIds.clear(); saveState(); renderAll(); showToast(`已產生 ${y} 年 ${m} 月班表`, 'success'); }
+    function requestGenerateMonth() {
+      const y = parseInt(document.getElementById('gen-year').value, 10) || 2027;
+      const m = parseInt(document.getElementById('gen-month').value, 10) || 1;
+      const needed = parseInt(document.getElementById('gen-needed').value, 10) || 2;
+      const maxD = new Date(y, m, 0).getDate();
+      const holidays = document.getElementById('gen-holidays').value.split(/[,，\s]+/).map(n=>parseInt(n,10)).filter(d=>d>=1&&d<=maxD);
+      const key = `${y}-${String(m).padStart(2,'0')}`;
+      const nowTs = Date.now();
+      appState.monthsData[key] = { year: y, month: m, holidays, defaultNeeded: needed, shifts: buildShiftsForMonth(y, m, holidays, needed), records: [], resetAt: nowTs };
+      appState.activeMonth = key;
+      appState.lastUpdatedAt = nowTs;
+      selectedShiftIds.clear();
+      saveState(false);
+      renderAll();
+      if (gasWebhookUrl) {
+        pushStateToCloud(true, true);
+      } else {
+        showToast(`已產生 ${y} 年 ${m} 月班表`, 'success');
+      }
+    }
     function setRecordAttendance(id, st) { const md = getCurrentMonthData(), sMap = Object.fromEntries(md.shifts.map(s=>[s.id,s])), r = md.records.find(x=>x.id===id); if (!r) return; r.attendance = st; r.approvedHours = st === 'PRESENT' ? (sMap[r.shiftId]?.hours || 0) : 0; saveState(); renderAll(); }
     function updateApprovedHours(id, val) { const r = getCurrentMonthData().records.find(x=>x.id===id); if (!r) return; r.approvedHours = Math.max(0, parseFloat(val) || 0); saveState(); renderAll(); }
     function updateAttendanceNote(id, val) { const r = getCurrentMonthData().records.find(x=>x.id===id); if (!r) return; r.note = val.trim(); saveState(); renderAll(); }
